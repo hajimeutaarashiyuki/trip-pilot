@@ -1,4 +1,8 @@
 node_modules/
 dist/
+# 端對端測試（Playwright Test；e2e/）跑出來的東西：.e2e/ 是每一輪自己的建置產物、假世界的打包檔、需求單暫存夾與 Playwright 的輸出
+test-results/
+playwright-report/
+.e2e/
 .DS_Store
 Thumbs.db
