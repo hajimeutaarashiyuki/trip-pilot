@@ -9,7 +9,7 @@ import path from 'node:path';
 import { cp, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createPackServer } from '../tools/serve-packs.mjs';
 import { test as base, expect, reloadOk } from './fixtures.mjs';
-import { freePort } from './ports.mjs';
+import { pickPort } from '../playwright.config.mjs';
 import { T, BASE, gotoTab, gotoPlan, loadPack, openControlled, packStatus, packsDir, runDir, expectDay, readDay, settled } from './helpers.mjs';
 
 // === 需修改 ===
@@ -28,7 +28,7 @@ const test = base.extend({
     await mkdir(briefDir, { recursive: true });
     // 收需求單照開著（跟共用的那一台一樣）：App 開頁會問一次 ../brief 在不在，回 404 的話 Chrome 會印一筆主控台錯誤
     const server = createPackServer({ dir: packsDir(), appDir, briefDir, acceptBriefs: true });
-    const port = await freePort({ host: HOST });
+    const port = await pickPort();
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, HOST, resolve); });
     const origin = `http://${HOST}:${port}`;
     await use({ origin, app: `${origin}/app/`, appDir });

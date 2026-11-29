@@ -2,7 +2,7 @@
 // 每一種都驗兩次：這台裝置還沒有旅程時那一句；已經有旅程時句尾多「這台裝置裡原本的旅程還在。」，而且旅程那一行、規劃頁第一天、重新整理之後都跟失敗前一樣。
 // 404 與連不上這兩種，瀏覽器自己一定會在主控台印一筆「Failed to load resource」：只在那兩條各自的 describe 開 allowedErrors，旁邊寫了原因；其餘各條照舊是 0 筆。
 import { test, expect, reloadOk } from './fixtures.mjs';
-import { freePort } from './ports.mjs';
+import { pickPort } from '../playwright.config.mjs';
 import { T, BASE, openApp, gotoTab, gotoPlan, loadPack, pressUpdate, packStatus, packUrl, origin, expectDay, readDay, settled } from './helpers.mjs';
 
 const { P, D1 } = BASE;
@@ -41,9 +41,9 @@ async function failsBothWays(page, url, sentence) {
 
 /**
  * 一個現在沒有人在聽的埠（桌機的伺服器沒開就是這個樣子）：跟系統要一個空的、不去聽它。
- * 用 e2e/ports.mjs 的 freePort：系統剛好給到 Chrome 不准連的埠就再要一個——連那種埠是另一種錯（ERR_UNSAFE_PORT），不是「連不上」。
+ * 用 playwright.config.mjs 的 pickPort：系統剛好給到 Chrome 不准連的埠就再要一個——連那種埠是另一種錯（ERR_UNSAFE_PORT），不是「連不上」。
  */
-const deadPort = () => freePort();
+const deadPort = () => pickPort();
 
 test('沒填網址就按「更新」：寫「先填桌機的打包檔網址」，沒有發出請求', async ({ page }) => {
   const asked = [];

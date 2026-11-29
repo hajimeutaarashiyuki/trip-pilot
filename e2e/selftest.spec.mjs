@@ -2,6 +2,8 @@
 // 監聽沒掛上（例如拿掉 context.on('page', …)）的話，那些測試照樣全綠，只有這裡會紅。
 // 這幾條故意製造錯誤，確認記到、字對之後把陣列清空，收尾的 0 筆斷言才不會紅。
 // 專案複製範本時這一支一起帶走，只改「需修改」那一段的三個網址；之後改 fixtures.mjs，這一支要跟著還是綠的。
+// 最後一條查的是 playwright.config.mjs 跟系統要埠的那一段；設定檔不在上一層的話，下面這一行的路徑跟著改。
+import { pickPort, UNSAFE_PORTS } from '../playwright.config.mjs';
 import { test, expect, gotoOk, newWatchedContext } from './fixtures.mjs';
 
 // === 需修改 ===
@@ -87,4 +89,15 @@ test.describe('例外清單', () => {
     await expect.poll(() => consoleErrors.length).toBe(2);
     consoleErrors.splice(1, 1);   // 沒列的那一筆拿掉；列了的那一筆留著，收尾不該因為它紅
   });
+});
+
+test('自檢：跟系統要埠時，要到 Chrome 不准連的埠會先占著、再要一個，最後把占著的都放掉', async () => {
+  const given = [UNSAFE_PORTS[0], 10080, 5173];
+  const closed = [];
+  const port = await pickPort(async () => {
+    const p = given.shift();
+    return { port: p, close: async () => { closed.push(p); } };
+  });
+  expect(port, '前兩個是 Chrome 不准連的，要拿第三個').toBe(5173);
+  expect(closed.sort((a, b) => a - b), '三個都放掉了').toEqual([UNSAFE_PORTS[0], 5173, 10080].sort((a, b) => a - b));
 });

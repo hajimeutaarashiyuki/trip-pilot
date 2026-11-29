@@ -1,8 +1,8 @@
 // 地基自檢：這個專案加在範本上的四樣東西真的有作用——時鐘釘得住、service worker 預設擋得掉、假世界的打包檔都產生了、測試伺服器的埠不會是 Chrome 不准連的。
 // 其他 spec 都靠這四樣（日期、不會被 sw 重新整理、收得到包、開得了頁）；它們壞掉的話別的測試會紅在看不出原因的地方，這裡先紅、訊息講得出是哪一樣。
-// selftest.spec.mjs 是範本的自檢（主控台錯誤抓不抓得到），這一支是 Trip Pilot 自己的。改了 fixtures.mjs、playwright.config.mjs、server.mjs、ports.mjs、world/ 之後這一支要還是綠的。
+// selftest.spec.mjs 是範本的自檢（主控台錯誤抓不抓得到），這一支是 Trip Pilot 自己的。改了 fixtures.mjs、playwright.config.mjs、server.mjs、world/ 之後這一支要還是綠的。
 import { test, expect, reloadOk, newWatchedContext, setNow, DEFAULT_NOW } from './fixtures.mjs';
-import { CHROME_BLOCKED, freePort } from './ports.mjs';
+import { UNSAFE_PORTS } from '../playwright.config.mjs';
 import { openApp, origin, packUrl, listBriefs, BASE } from './helpers.mjs';
 import * as SECOND from './world/second.world.mjs';
 import * as NEWER from './world/base-newer.world.mjs';
@@ -70,23 +70,9 @@ test('地基：伺服器供應每一個世界檔產生的檔——基本世界�
   expect(Array.isArray(await listBriefs()), '需求單的資料夾讀得到').toBe(true);
 });
 
-test('地基：跟系統要埠時，要到 Chrome 不准連的埠（6669 那一類）就再要一個；這一輪測試伺服器的埠不在那張表上', async () => {
-  // 這一條不開頁：驗的是 e2e/ports.mjs 的 freePort（設定檔、「連不上」那一條、PWA 那一條另起的伺服器都用它）。
-  // 把「跟系統要埠」那一步換成照劇本給：先給兩個表上的埠、再給一個普通的
-  const script = [6669, 10080, 23456];
-  const asked = [];
-  const port = await freePort({ ask: async (host) => { asked.push(host); return script[asked.length - 1]; } });
-  expect(port, '系統先給了 6669、10080（Chrome 不准連），要到第三個才用').toBe(23456);
-  expect(asked, '跟系統要了三次，都是要本機（127.0.0.1）的埠').toEqual(['127.0.0.1', '127.0.0.1', '127.0.0.1']);
-  // 表上的每一個埠都不會被拿來用
-  for (const blocked of CHROME_BLOCKED) {
-    const picked = await freePort({ ask: (() => { let n = 0; return async () => (n++ === 0 ? blocked : 34567); })() });
-    expect(picked, `系統給了 ${blocked}（表上的埠）要再要一個`).toBe(34567);
-  }
-  // 系統一直給表上的埠（要埠的那一段壞了）：丟錯講明，不會默默用下去
-  await expect(freePort({ ask: async () => 6000 }), '系統每一次都給 6000：要丟錯').rejects.toThrow(/Chrome 不准連/);
-
+test('地基：這一輪測試伺服器的埠不是 Chrome 不准連的（要埠的邏輯由 selftest.spec.mjs 最後一條查）', async () => {
+  // 這一條不開頁：設定檔（playwright.config.mjs 的 pickPort）要到表上的埠會再要一個，這裡看的是這一輪實際拿到的那一個
   const serverPort = Number(new URL(origin()).port);
   expect(Number.isInteger(serverPort) && serverPort > 0, `這一輪測試伺服器的埠（${serverPort}）是一個正整數`).toBe(true);
-  expect(CHROME_BLOCKED.includes(serverPort), `這一輪測試伺服器的埠（${serverPort}）不是 Chrome 不准連的`).toBe(false);
+  expect(UNSAFE_PORTS.includes(serverPort), `這一輪測試伺服器的埠（${serverPort}）不是 Chrome 不准連的`).toBe(false);
 });
