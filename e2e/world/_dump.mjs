@@ -13,6 +13,8 @@ import { planTrip, resolveHome } from '../../src/engine/trip.js';
 import { loadRules } from '../../src/rules/index.js';
 import { BUILTIN } from '../../src/rules/builtin.js';
 import { swapListOf, breakfastCardOf } from '../../src/ui/meals.js';
+import { swapOutcome } from '../../src/engine/choices.js';
+import { planArgsOf } from '../../src/ui/plan-args.js';
 import { dayChoices, choiceOf } from '../../src/ui/choices.js';
 import { trialArgs, startInsert, askView } from '../../src/ui/insert.js';
 import { corridorOfLeg } from '../../src/ui/corridor.js';
@@ -106,9 +108,17 @@ for (const d of state.trip.days) {
     if (c?.altPoi) { say(`        或 ${c.altPoi.name_zh}（${c.source === 'dropped' ? TEXT.choiceDroppedNote : TEXT.swapNote(c.detourMin)}）`); found.choices.push(`${dateLabel(d.date)} ${s.poi.name_zh} 或 ${c.altPoi.name_zh}`); }
     if (!(s.insertedBy === 'engine' && !bf)) {
       const list = swapListOf(state, d.date, s);
-      const rows = list.cands.map((x) => `${x.poi.name_zh}${x.tag ? `〔${x.tag}〕` : ''}（${TEXT.swapNote(x.detourMin)}${x.note ? `；${x.note}` : ''}）`);
+      // 帶「已排」小標的那幾家選了之後，它原本那天掛在站上的黃字多幾句（復原列最後那半句「；M/D 多 N 句提醒」；跟畫面按下去之後問的是同一個試排，engine/choices.js swapOutcome）
+      const outcome = list.breakfast ? null : swapOutcome({ trip: state.trip, date: d.date, fromPoiId: s.poi.id, plan, pois: state.pois, planArgs: planArgsOf(state), baseline: { days: Object.values(state.plans) } });
+      const moreOf = (x) => {
+        if (!outcome || !x.from || x.from.how === 'dropped') return '';
+        const n = outcome(x.poi).refills.find((r) => r.date === x.from.date)?.stopWarned ?? 0;
+        return n ? `；它原本那天站上多 ${n} 句黃字` : '';
+      };
+      // 每一家：小標（「M/D 已排」「之前換掉的」）、多繞幾分、那一餐的說明、帶日期小標的再加「選了：…」那一行（選了之後它原本那天那一站補誰；那一行用黃字的顏色時後面標出來）
+      const rows = list.cands.map((x) => `${x.poi.name_zh}${x.tag ? `〔${x.tag}〕` : ''}（${TEXT.swapNote(x.detourMin)}${x.note ? `；${x.note}` : ''}${x.will ? `；${x.will}${x.willWarn ? '〔這一行是黃字的顏色〕' : ''}` : ''}${moreOf(x)}）`);
       say(`        換一家${list.title ? `（${list.title}）` : ''}：${rows.length ? rows.join('、') : list.empty}`);
-      const tagged = list.cands.filter((x) => x.tag).length;
+      const tagged = list.cands.filter((x) => x.from).length;
       if (list.breakfast) found.breakfastSwap.push(`${dateLabel(d.date)} ${s.poi.name_zh}：${list.cands.map((x) => x.poi.name_zh).join('、') || '（空的）'}`);
       else if (tagged && tagged < list.cands.length) found.swapMixed.push(`${dateLabel(d.date)} ${s.poi.name_zh}`);
       else if (!list.cands.length) found.swapEmpty.push(`${dateLabel(d.date)} ${s.poi.name_zh}`);

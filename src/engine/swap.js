@@ -93,9 +93,18 @@ export function swapMealOf({ plan, stopId, day = null, country = null, settings 
  * - 排序：繞路分鐘少的在前；一樣的研究首選在前、備案在後（researchRank）；再一樣照 pool 的順序。
  * - check（選填）：(poi) → 要不要列。畫面傳 engine/choices.js pinnedSwapCheck 做的那個函式（11-12 起釘住順序的日子、11-24 起每一天都傳）——每一家真的換過去排一次，
  *   其餘各站都還在、先後不變、沒有站多掉進排不進才列（11-12 審查：釘住的日子換一家沒有試算，817 次裡 24 次有站因此不在）。上面幾道門都過了才問它（它比較貴）。
+ * - ungated（選填；Set<poi id>）：他換掉過的店（engine/choices.js heldIds）。這幾家不過 swapGated 與「在場的人不想去的店型」那兩道門也列——
+ *   那兩道門管的是「推薦什麼」，換掉過的店本來就在他的行程裡，要換得回來（原話 #208「換掉的店 不會自動捕進來 但換一家的選項還是要有這間店」；
+ *   主控 11-29 列的門是：能當那一餐或同店型、順路、那個時段有開、試排得進、不是已經排在行程裡的——其餘照舊，都還要過）。
+ * - original（選填；Set<poi id>）：原本就排在這個位置、被他換掉的店（engine/choices.js slotOrigins：這一站是從它換來的）。這幾家連「能當那一餐或同店型」「順路」「那個時段有開」也不擋——
+ *   它本來就排在這裡，換回去就是回到原本那一版；排不排得回去由試排決定（check；到的時候還沒開門就等它開門，害別的站排不進才不列）。
+ *   依據（推導自原話 #208；11-29 實作時量到的）：七天包每份清單的每一家各換一次共 100 次，被換掉的那一家在換進來那一站的清單上只列得到 58 次——
+ *   列不到的 42 次沒有一次是被 6 家的上限擠掉的，都是這三道門：29 次「不順路」（它是引擎照整天排出來的站，照前後站算多繞本來就常超過 10 分）、
+ *   7 次「那個時段沒開」（換進來的店早開門、那一站提早了，原本那一家要到它開門才進得去）、6 次那一站現在算某一餐而它不能當那一餐（酒吧換成能當晚餐的店之後）。
+ *   別的站的清單上，換掉過的店照舊要過這三道門（那裡問的是它適不適合那個位置）。
  * 每個候選的 meal＝這次是在換哪一餐（或 null），整份清單同一個值。
  */
-export function swapCandidates({ plan, stopId, pool, legFn, date, settings = {}, adjust = null, day = null, country = null, meal, check = null }) {
+export function swapCandidates({ plan, stopId, pool, legFn, date, settings = {}, adjust = null, day = null, country = null, meal, check = null, ungated = null, original = null }) {
   const seq = plan.sequence;
   const i = seq.findIndex((s) => s.poi.id === stopId);
   if (i < 0) return [];
@@ -109,16 +118,18 @@ export function swapCandidates({ plan, stopId, pool, legFn, date, settings = {},
   const out = [];
   for (const c of pool) {
     const poi = c.poi ?? c;
-    if (poi.id === cur.poi.id || inPlan.has(poi.id) || placeRefs(poi).some((id) => inPlan.has(id)) || swapGated(poi)) continue;
+    const home = Boolean(original?.has(poi.id));   // 原本就排在這個位置、被他換掉的店：下面每一道門都不擋，排不排得回去交給試排
+    const back = home || Boolean(ungated?.has(poi.id));   // 他換掉過的店：不過「推薦什麼」那兩道門也列
+    if (poi.id === cur.poi.id || inPlan.has(poi.id) || placeRefs(poi).some((id) => inPlan.has(id)) || (!back && swapGated(poi))) continue;
     const serves = slot ? servesMeal(poi, slot) : false;
-    if (slot ? serves === false : poi.category !== cur.poi.category) continue;
-    if (slot && poi.category === EVENT_CATEGORY && !eventZones.has(poi.zoneId)) continue;
-    if (poi.category !== cur.poi.category && personAvoids(adjust, poi)) continue;
+    if (!home && (slot ? serves === false : poi.category !== cur.poi.category)) continue;
+    if (!home && slot && poi.category === EVENT_CATEGORY && !eventZones.has(poi.zoneId)) continue;
+    if (!back && poi.category !== cur.poi.category && personAvoids(adjust, poi)) continue;
     const detourMin = swapDetourMin(seq, i, poi, legFn);
-    if (detourMin > maxDetour) continue;
+    if (!home && detourMin > maxDetour) continue;
     const iv = openIntervals(poi, date);
     const open = iv === null ? null : iv.some(([o, cl]) => cur.startMin >= o && cur.startMin + (poi.dwellMin ?? cur.dwellMin) <= cl);
-    if (open === false) continue;
+    if (!home && open === false) continue;
     out.push({ poi, detourMin, open, meal: slot, mealNote: typeof serves === 'string' ? serves : null });
   }
   out.sort((x, y) => x.detourMin - y.detourMin || researchRank(x.poi) - researchRank(y.poi));
@@ -141,9 +152,10 @@ export function swapDetourMin(seq, index, poi, legFn) {
  * 把旅程某天的 picks 裡的一站換成另一站（換掉的不算落選：記在 day.swapped[]），回新的 day 物件；重排由呼叫端做。
  * 釘住順序的日子（day.pinned；engine/insert.js，原話 #192）：順序裡那一筆原位置換成新的那一家——其餘各站先後不動；那一筆記的停留是舊那家的，不沿用。
  * 新的那一家在順序裡殘留的舊筆（之前拿掉過）先清掉，才不會同一家出現兩次。那天沒釘住就不多這個鍵。
+ * 被換掉的那一筆是引擎補上的（picks[].refill；engine/choices.js 挪店補站）時，那個記號不沿用：換進來的是他自己選的。
  */
 export function applySwap(day, fromPoiId, toPoi, priority = 'want') {
-  const picks = (day.picks ?? []).map((p) => (p.poiId === fromPoiId ? { ...p, poiId: toPoi.id, priority: p.priority ?? priority } : p));
+  const picks = (day.picks ?? []).map((p) => { if (p.poiId !== fromPoiId) return p; const { refill: _fill, ...keep } = p; return { ...keep, poiId: toPoi.id, priority: p.priority ?? priority }; });
   const swapped = [...(day.swapped ?? []), { from: fromPoiId, to: toPoi.id, at: new Date().toISOString() }];
   const pin = day.pinned && typeof day.pinned === 'object' && Array.isArray(day.pinned.sequence) ? day.pinned : null;
   if (!pin || !pin.sequence.some((e) => e?.poiId === fromPoiId)) return { ...day, picks, swapped };

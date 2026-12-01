@@ -8,10 +8,10 @@ import { openIntervals } from '../engine/time.js';
 import { resolveHome } from '../engine/trip.js';
 import { placeUrl, routeUrl, coordQuery, legMode, tripCityName } from './maps.js';
 import { darkBeforeMinOf } from './daylight.js';
-import { corridorOfLeg, legSuggestOf, corridorNames, corridorListNode, corridorDisclosure } from './corridor.js';
+import { corridorOfLeg, legSuggestOf, corridorNames, corridorListNode, corridorDisclosure, shortName } from './corridor.js';
 import { choiceOf, dayChoices } from './choices.js';
 import { askView } from './insert.js';
-import { breakfastCardOf, swapListOf, offersOn, looseOffers, breakfastOffText, hasLaterDay } from './meals.js';
+import { breakfastCardOf, swapListOf, offersOn, looseOffers, breakfastOffText, hasLaterDay, refillOf } from './meals.js';
 import { CUMULATIVE_RULES } from './other-days.js';   // 累積型的黃字只在第一次超過的那站寫；復原列數「這天多幾句提醒」用同一份（addedWarnings）
 
 export function renderPlanner({ state, actions }) {
@@ -300,6 +300,9 @@ function stopCard(s, i, plan, d, state, actions, seenCumulative = new Set(), cho
   const bf = breakfastCardOf(plan, s);
   const later = Boolean(bf?.keys) && hasLaterDay(state.trip, d.date);
   const engine = s.insertedBy === 'engine';
+  // 這一站是挪店之後引擎補上的（ui/meals.js refillOf）：原本排在這裡的那一家的店名（短的）；那一家已經不在知識庫就不寫那一句
+  const fill = refillOf(d, s);
+  const fillFrom = fill && state.pois[fill.from]?.name_zh ? shortName(state.pois[fill.from].name_zh) : null;
   const cat = el('span', { class: 'cat', text: CATEGORY[poi.category] ?? '' });
   const card = el('article', { class: `card${s.isAnchor ? ' anchor' : ''}${poi.recovery ? ' rest' : ''}` }, [
     el('div', { class: 'row' }, [
@@ -315,7 +318,9 @@ function stopCard(s, i, plan, d, state, actions, seenCumulative = new Set(), cho
     choiceLine(s, choices, d, state, actions),
     ...(bf ? offersOn(plan, poi.id, state.pois).map((x) => offerLine(x, d, actions)) : []),
     warns.length ? warnList(warns) : null,
-    engine ? el('p', { class: 'muted small', text: engineNote(s, Boolean(bf), later) }) : null,
+    // 挪店之後引擎補上的那一站多一句來由（11-29；原話 #206 的落地）：是他的勾選就自己一行；記成引擎排的站就接在引擎那一句後面（那種卡沒有「換一家」）。
+    // 只點名原本排的是哪一家、不寫它挪到哪一天（裁決 D-1）：旅程檔的記號照舊記著 fill.to，但那一家之後可能再被挪走、按「不去了」、換掉，印出來就變成假話
+    engine ? el('p', { class: 'muted small', text: `${engineNote(s, Boolean(bf), later)}${fillFrom ? `；${TEXT.refilledEngine(fillFrom)}` : ''}` }) : fillFrom ? el('p', { class: 'muted small', text: TEXT.refilled(fillFrom) }) : null,
     el('div', { class: 'actions' }, [
       // 引擎插的站不在 picks 裡，「換一家」接不上；「不去了」會記進 day.removed，下次重排就不再插＝拒絕（原話 #126）。引擎先挑的早餐例外：能換，換了就變成他勾的
       // 引擎插的站不是 designated 也不是 anchor（core 只從候選帶這兩個旗標），所以「不去了」照這個條件一定會出現
@@ -340,6 +345,8 @@ function stopCard(s, i, plan, d, state, actions, seenCumulative = new Set(), cho
  * 店名、順路或多繞幾分、那一餐的說明（「可以當晚餐：…」，有才有、不分店型）、簡介。要列誰、取哪幾家都在 ui/meals.js swapListOf（回來的就是要畫的那幾家，每一家都試排過）：
  * 午餐晚餐只列能當那一餐的店，早餐走早餐自己的清單；別天已經排了的店排在後面、店名後多一個小標「8/15（六）已排」「8/13（四）勾了沒排進」，選了就把它挪過來（11-24）。
  * 清單裡有帶小標的店時，餐別那一句下面多一行說明（swapListOf 的 hint）。
+ * 11-29 起：他換掉過的店排在最前面、小標「之前換掉的」、不佔六家的名額（原話 #208）；帶「已排」小標的每一家多一行「選了：8/12（三）那一站改成 X／會空著／會少晚餐」（swapListOf 的 will；原話 #206），
+ * 那天會因此多出黃字等級的整天提醒的那幾列，那一行是黃字的顏色（swapListOf 的 willWarn；裁決 D-2）。
  * 「· 多繞 N 分」連分隔點包成不換行的一塊（.nb；前面隔一個可以換行的空白）：之前是一段字，390 寬會斷成「· 多」＋下一行「繞 7 分」、或把「·」留在行尾（11-24 傍晚主控截圖）。
  * 「· 營業時間沒查到，要先確認」整句太長、不包：分隔點用不斷行空白黏在第一個字前面，字照常換行。
  */
@@ -355,6 +362,9 @@ function toggleSwap(card, s, d, state, actions) {
   for (const c of cands) {
     list.append(el('button', { class: 'btn alt', type: 'button', onclick: () => actions.swapStop(d.date, s.poi.id, c.poi, { breakfast }) }, [
       el('strong', { text: c.poi.name_zh }), c.tag ? el('span', { class: 'cat', text: c.tag }) : null, ' ', el('span', { class: 'nb', text: `· ${TEXT.swapNote(c.detourMin)}` }), c.open === null ? ` · ${TEXT.openUnknown}` : '',
+      // 帶日期小標的那一家：選了之後它原本那天會怎樣，先講（11-29；「選了：8/12（三）那一站改成 X」「…會空著」「…會少晚餐」），跟簡介同一種小字、排在簡介前面。
+      // 那天因此多出黃字等級的整天提醒時（c.willWarn）這一行用黃字的顏色（.adds；裁決 D-2／B-1：一眼分得出哪幾個選項要付代價），其餘照舊是簡介的灰色
+      c.will ? el('span', { class: c.willWarn ? 'intro adds' : 'intro', text: c.will }) : null,
       // 每家下面的說明與簡介，整段、不截（原話 #177「換一家 跳出來的選項 也要有簡介 不然單看店名 我會不清楚選哪間好」）；<button> 裡只能放 phrasing content，用 span 配 CSS display:block 換行
       ...introLines(c.poi, c.note, 'intro'),
     ]));

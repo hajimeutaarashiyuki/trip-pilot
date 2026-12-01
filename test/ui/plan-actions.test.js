@@ -523,7 +523,8 @@ test('換一家也有一次性復原，復原列多一顆「關閉」（只收�
   assert.ok(idsOf(plan(THU)).includes(izakaya.id) && !idsOf(plan(THU)).includes(dinner.id));
   assert.deepEqual(undoBar(), []);
   // 動到別天：把 SAT 的街區F 換成 FRI 引擎排的早餐（直接叫動作）——那家變成 SAT 勾的站、排在街區F 的原位置（SAT 原本引擎排的早餐照舊在第一站、照舊是那天的早餐）；
-  // FRI 的早餐被挪走了：FRI 照畫面上那一版釘住、少掉那一家，引擎不另外補（11-24 甲1）——那天排不到早餐、日期下面多一句提示，復原列接在後面講
+  // FRI 的早餐被挪走了：FRI 照畫面上那一版釘住、少掉那一家（11-24 甲1）。11-29 起那個位置引擎會照挑早餐的規矩再挑一家（原話 #206）——
+  // 這個小世界三家早餐店都用掉了（另外兩家是 SAT、SUN 的早餐），沒有店可補：那天排不到早餐、日期下面多一句提示，復原列的括號講「那天那一站空著」、提示接在後面
   load();
   const before = [FRI, SAT, SUN].map((d) => idsOf(plan(d)));
   app.swapStop(SAT, F.id, noodle); await settle();
@@ -531,9 +532,9 @@ test('換一家也有一次性復原，復原列多一顆「關閉」（只收�
   assert.equal(plan(SAT).meals.breakfast, stand.id, 'SAT 原本的早餐繼續是早餐（換進來的麵店也能當早餐，但不搶早餐卡；11-24 甲5）');
   assert.deepEqual(idsOf(plan(FRI)), before[0].filter((id) => id !== noodle.id), 'FRI：少了被挪走的那一家，其餘不變');
   assert.equal(plan(FRI).meals.breakfast, null);
-  assert.equal(plan(FRI).pinned, true, 'FRI 照畫面上那一版釘住了（引擎不替它補早餐）');
+  assert.equal(plan(FRI).pinned, true, 'FRI 照畫面上那一版釘住了（沒有別家早餐店可補）');
   // 最後一句：SAT 自己多了一句（麵店卡上的「站內店接著麵店，兩個坐下來的站連著」）；句子裡已經有 8/14 的日期，所以寫 8/15 不寫「這天」
-  assert.deepEqual(undoBar(), ['已把 8/15（六） 的 街區F 換成 麵店（從 8/14（五）挪過來）；8/14（五） 今天沒排早餐；8/15（六） 多 1 句提醒']);
+  assert.deepEqual(undoBar(), ['已把 8/15（六） 的 街區F 換成 麵店（從 8/14（五）挪過來，那天那一站空著）；8/14（五） 今天沒排早餐；8/15（六） 多 1 句提醒']);
   assert.ok(plan(SAT).warnings.some((w) => w.poiId === noodle.id && w.ruleId === 'recovery-run'));
   assert.ok(dayNode(FRI).querySelectorAll('li').some((n) => n.textContent.startsWith('今天沒排早餐')), '那一句真的在 FRI 的日期下面');
   assert.deepEqual(dayNode(FRI).querySelectorAll('.day-note').map((n) => n.textContent), ['這天照你調過的順序排讓引擎重排這天'], '原本那天變成釘住由那天日期下面那一行表示，復原列不重複講');
@@ -552,11 +553,12 @@ test('換一家清單列得到別天引擎排的站（11-24；11-17 那一版不
   assert.equal(list.children[0].textContent, '午餐換一家');
   const rows = list.querySelectorAll('.alt');
   assert.deepEqual(rows.map((b) => [b.querySelector('strong').textContent, b.querySelector('.cat')?.textContent ?? null]), [[noodle.name_zh, '8/14（五）已排'], [stand.name_zh, '8/15（六）已排'], [bakery.name_zh, '8/16（日）已排']], '這個小世界裡能當午餐、順路的店只有那三家早餐店');
-  assert.equal(rows[0].textContent, '麵店8/14（五）已排 · 多繞 5 分麵店的簡介', '小標緊跟在店名後面');
+  // 11-29 起帶日期小標的那一列先講選了之後它原本那天會怎樣（原話 #206）：三家早餐店都用掉了、沒有店可補——那天會少早餐
+  assert.equal(rows[0].textContent, '麵店8/14（五）已排 · 多繞 5 分選了：8/14（五）會少早餐麵店的簡介', '小標緊跟在店名後面');
   rows[0].click(); await settle();
   assert.deepEqual(idsOf(plan(THU)), ORDER1.map((id) => (id === lunch.id ? noodle.id : id)), 'THU：午餐店的原位置換成麵店');
-  assert.deepEqual(idsOf(plan(FRI)), before[1].filter((id) => id !== noodle.id), 'FRI 沒有它了，其餘不變（那天照畫面釘住、引擎不補別家）');
-  assert.deepEqual(undoBar(), ['已把 8/13（四） 的 午餐店 換成 麵店（從 8/14（五）挪過來）；8/14（五） 今天沒排早餐'], '店名不寫第二次；引擎排的跟他勾的一樣寫「從…挪過來」');
+  assert.deepEqual(idsOf(plan(FRI)), before[1].filter((id) => id !== noodle.id), 'FRI 沒有它了，其餘不變（那天照畫面釘住；沒有別家早餐店可補）');
+  assert.deepEqual(undoBar(), ['已把 8/13（四） 的 午餐店 換成 麵店（從 8/14（五）挪過來，那天那一站空著）；8/14（五） 今天沒排早餐'], '店名不寫第二次；引擎排的跟他勾的一樣寫「從…挪過來」');
   assert.deepEqual([plan(FRI).pinned, tripDay(FRI).pinned.sequence.map((e) => [e.poiId, e.off ?? false])], [true, [...idsOf(plan(FRI)).map((id) => [id, false]), [noodle.id, true]]], 'FRI 釘住；被挪走的那一筆引擎站記著但不排（別天照樣不拿它）');
   press('復原'); await settle();
   assert.deepEqual([THU, FRI, SAT, SUN].map((d) => idsOf(plan(d))), before);
@@ -587,7 +589,7 @@ test('換一家清單（畫面；11-24 傍晚主控定）：有帶小標的店�
   assert.deepEqual(row.querySelectorAll('.nb').map((n) => [n.tag, n.textContent]), [['span', '· 多繞 5 分']]);
   const at = row.children.indexOf(row.querySelector('.nb'));
   assert.deepEqual([row.children[at - 1].tag, row.children[at - 1].textContent, row.children[at - 2].className], ['#text', ' ', 'cat'], '小標、空白、不換行的那一塊');
-  assert.equal(row.textContent, '麵店8/14（五）已排 · 多繞 5 分麵店的簡介');
+  assert.equal(row.textContent, '麵店8/14（五）已排 · 多繞 5 分選了：8/14（五）會少早餐麵店的簡介', '11-29 起多一行「選了：…」（那一塊後面、簡介前面）');
   // 營業時間沒查到的店：那半句的分隔點用不斷行空白黏在第一個字前面（整句太長、不包成不換行的一塊）
   const noHours = { ...Z, id: '沒有營業時間的街區', name_zh: '沒有營業時間的街區', hours: null, highlight: '這一家的簡介' };
   addPois(noHours);
@@ -658,16 +660,19 @@ test('換一家選了當天勾了但排不進的那一家（11-17）：這一站
   const friRows = () => cardOf(FRI, friCafe.name_zh).querySelector('.swap-list').querySelectorAll('.alt');
   assert.deepEqual(Object.fromEntries(friRows().map((n) => [n.querySelector('strong').textContent, n.querySelector('.cat')?.textContent ?? null])), Object.fromEntries(cafes.map((p) => [p.name_zh, p.id === out ? '8/15（六）勾了沒排進' : '8/15（六）已排'])));
   // 選 SAT 排進去的那一家：FRI 原位置換掉、它只在 FRI；SAT 的那筆勾選拿掉（不是不去了：不留拒絕紀錄）。
-  // SAT 不整天重排（11-24 甲1）：照畫面上那一版釘住、少掉那一家，其餘各站先後不變；原本排不進的那一家因為空出同類的名額排進來（復原列照實講）
+  // SAT 不整天重排（11-24 甲1）：照畫面上那一版釘住、其餘各站先後不變。11-29 起空出來的位置由引擎補一家（原話 #206）：SAT 有他勾了沒排進的同類站，先補它（推導：他勾的先於引擎挑的）——
+  // 排在被挪走那一家的原位置、復原列的括號講「那天補上 X」（11-24 那一版是照分數挑位置排進來、復原列寫「X 排進來了」）
   friRows().find((n) => n.querySelector('strong').textContent === a.name_zh).click(); await settle();
   assert.deepEqual(idsOf(plan(FRI)), friBefore.map((id) => (id === friCafe.id ? a.id : id)), 'FRI：原位置換掉，其餘各站先後不變');
   assert.equal(plan(FRI).pinned, true, 'FRI 從此照他調過的順序排');
   assert.ok(!idsOf(plan(SAT)).includes(a.id) && !tripDay(SAT).picks.some((p) => p.poiId === a.id), '它原本那天沒有它');
   assert.deepEqual([tripDay(SAT).removed ?? [], tripDay(SAT).swapped ?? []], [[], []], 'SAT 不留「不去了」或換掉的紀錄');
   assert.equal(plan(SAT).pinned, true, 'SAT 也照畫面釘住（引擎不重排它）');
-  assert.deepEqual(idsOf(plan(SAT)).filter((id) => id !== out), satBefore.filter((id) => id !== a.id), 'SAT：原順序少掉那一家，其餘各站（引擎排的早餐、他勾的）先後不變');
-  assert.ok(idsOf(plan(SAT)).includes(out), `原本排不進的 ${out} 排進來：${idsOf(plan(SAT)).join('、')}`);
-  assert.deepEqual(undoBar(), [`已把 8/14（五） 的 咖啡四 換成 ${a.name_zh}（從 8/15（六）挪過來）；8/15（六） ${out} 排進來了`]);
+  assert.deepEqual(idsOf(plan(SAT)), satBefore.map((id) => (id === a.id ? out : id)), `SAT：那一站換成原本排不進的 ${out}，其餘各站（引擎排的早餐、他勾的）先後不變`);
+  assert.deepEqual(plan(SAT).dropped, [], 'SAT 的排不進清單清空了');
+  assert.deepEqual(tripDay(SAT).picks.find((p) => p.poiId === out), { poiId: out, priority: 'want', refill: { from: a.id, to: FRI, own: true } }, '它自己那筆勾選留著，多一個補上的記號（own：補上去的是他自己的勾選，不是引擎挑的——11-29 裁決 D-3）');
+  assert.deepEqual(undoBar(), [`已把 8/14（五） 的 咖啡四 換成 ${a.name_zh}（從 8/15（六）挪過來，那天補上 ${out}）`]);
+  assert.ok(cardOf(SAT, out).querySelectorAll('p').some((n) => n.textContent === `補上的：原本排的 ${a.name_zh} 挪走了，不合意就按『換一家』`), '補上的那一家卡上多一句來由');
   assert.deepEqual([FRI, SAT].map((d) => dayNode(d).querySelectorAll('.day-note').map((n) => n.textContent)), [['這天照你調過的順序排讓引擎重排這天'], ['這天照你調過的順序排讓引擎重排這天']]);
   press('復原'); await settle();
   assert.deepEqual([idsOf(plan(FRI)), idsOf(plan(SAT)), plan(FRI).pinned ?? false, plan(SAT).pinned ?? false], [friBefore, satBefore, false, false], '復原：兩天逐站回到原樣，兩天都不再是釘住的');
@@ -1109,9 +1114,10 @@ const pinNote = (date) => dayNode(date).querySelectorAll('.day-note').map((n) =>
 /** 把幾家店加進知識庫與候選池（loadWorld 之後、重排之前）。 */
 function addPois(...list) { for (const p of list) { state.pois[p.id] = p; state.pool.push({ poi: p }); } }
 
-test('挪別天他勾的站（甲1）：它原本那天不整天重排——照畫面上那一版釘住、原順序少掉那一家，引擎排的站不跟著變；這天與那天以外逐站逐時刻不變；復原列「（從 8/14（五）挪過來）」；復原兩天都回到沒釘住', async () => {
+test('挪別天他勾的站（甲1）：它原本那天不整天重排——照畫面上那一版釘住、那一站換成引擎補的那一家（11-29，原話 #206）、其餘各站與先後不變，引擎排的站不跟著變；這天與那天以外逐站逐時刻不變；復原列「（從 8/14（五）挪過來，那天補上 X）」；復原兩天都回到沒釘住', async () => {
   // 原話 #192「順路站 升級成站時 不應該把原本的行程刪掉 應該是安插進來」的類推：他只動了一站，別的站不該跟著動。
-  // FRI：只開早上的街區 → 12:00 才開的街區，中間等開門的空檔引擎填了一站。把後面那一家挪到 THU：之前 FRI 整天重新搜尋，空檔沒了、引擎填的那一站跟著不見
+  // FRI：只開早上的街區 → 12:00 才開的街區，中間等開門的空檔引擎填了一站。把後面那一家挪到 THU：之前 FRI 整天重新搜尋，空檔沒了、引擎填的那一站跟著不見；
+  // 11-24 起 FRI 照畫面釘住、原順序少掉那一家；11-29 起空出來的位置再由引擎補一家還沒排的街區（這個小世界裡沒人勾的街區有好幾家，補的是那一站的換一家清單上第一家）
   const early = { ...Z, id: '只開早上的街區', name_zh: '只開早上的街區', highlight: '只開早上', hours: everyDay('09:00', '11:00') };
   const noon = { ...Z, id: '中午才開的街區', name_zh: '中午才開的街區', highlight: '中午才開', hours: everyDay('12:00', '23:00') };
   const trip = makeTrip();
@@ -1125,17 +1131,20 @@ test('挪別天他勾的站（甲1）：它原本那天不整天重排——照�
   const filler = plan(FRI).sequence.find((s) => s.insertedBy === 'engine' && s.priority === 'filler') ?? assert.fail(`FRI 的空檔引擎沒填站：${friBefore.join('、')}`);
   assert.ok(friBefore.indexOf(early.id) < friBefore.indexOf(filler.poi.id) && friBefore.indexOf(filler.poi.id) < friBefore.indexOf(noon.id), friBefore.join('、'));
   const others = [SAT, SUN].map(timesOf); const friTimes = timesOf(FRI);
+  const everywhere = [THU, FRI, SAT, SUN].flatMap((d) => idsOf(plan(d)));
   app.swapStop(THU, C.id, noon); await settle();
   assert.deepEqual(idsOf(plan(THU)), ORDER1.map((id) => (id === C.id ? noon.id : id)), 'THU：原位置換掉');
-  assert.deepEqual(idsOf(plan(FRI)), friBefore.filter((id) => id !== noon.id), 'FRI：原順序少掉那一家，引擎填的那一站還在');
-  assert.deepEqual(timesOf(FRI), friTimes.filter(([id]) => id !== noon.id), 'FRI 排在它前面的各站時刻不動');
+  // 補上的那一家：在被挪走那一家的原位置、是街區、換之前哪一天都沒排
+  const fill = plan(FRI).sequence[friBefore.indexOf(noon.id)].poi;
+  assert.ok(fill.category === 'street' && !everywhere.includes(fill.id), `補的是還沒排的街區：${fill.id}`);
+  assert.deepEqual(idsOf(plan(FRI)), friBefore.map((id) => (id === noon.id ? fill.id : id)), 'FRI：那一站換成補的那一家，其餘各站先後不變、引擎填的那一站還在');
+  assert.deepEqual(timesOf(FRI).filter(([id]) => id !== fill.id), friTimes.filter(([id]) => id !== noon.id), 'FRI 排在它前面的各站時刻不動');
   assert.equal(plan(FRI).pinned, true);
   assert.deepEqual(pinNote(FRI), ['這天照你調過的順序排讓引擎重排這天'], '原本那天變成釘住，由那天日期下面那一行表示');
   assert.deepEqual([SAT, SUN].map(timesOf), others, '這天與原本那天以外逐站、逐時刻不變');
   assert.deepEqual([THU, FRI, SAT, SUN].flatMap((d) => plan(d).dropped), [], '每一天他勾的站一站不少');
-  assert.ok(undoBar()[0].startsWith('已把 8/13（四） 的 街區C 換成 中午才開的街區（從 8/14（五）挪過來）'), undoBar()[0]);
-  assert.ok(!undoBar()[0].includes('別天跟著變了') && !undoBar()[0].includes('不去了'), undoBar()[0]);
-  assert.deepEqual(tripDay(FRI).picks.map((p) => p.poiId), [early.id]);
+  assert.equal(undoBar()[0], `已把 8/13（四） 的 街區C 換成 中午才開的街區（從 8/14（五）挪過來，那天補上 ${fill.name_zh}）`);
+  assert.deepEqual(tripDay(FRI).picks, [{ poiId: early.id, priority: 'want' }, { poiId: fill.id, priority: 'want', via: 'swap', refill: { from: noon.id, to: THU } }], '被挪走的那筆換成補的那一筆（引擎補的，帶記號）');
   assert.deepEqual([tripDay(FRI).removed ?? [], tripDay(FRI).swapped ?? []], [[], []], '不是不去了：不留拒絕紀錄');
   press('復原'); await settle();
   assert.deepEqual([idsOf(plan(THU)), idsOf(plan(FRI)), plan(FRI).pinned ?? false, tripDay(FRI).pinned, stored()], [ORDER1, friBefore, false, undefined, null], '復原：兩天逐站回到原樣，FRI 不再是釘住的，本機改動的鍵回到原樣');
@@ -1188,9 +1197,9 @@ test('復原列最後一句「多 N 句提醒」（甲2）：換了之後這天�
   app.swapStop(THU, dinner.id, izakaya); await settle();
   assert.deepEqual(undoBar(), ['已把 8/13（四） 的 晚餐店 換成 居酒屋']);
   press('復原'); await settle();
-  // 挪別天的店過來、這天又多出黃字：前面已經出現另一天的日期，「這天」會讀成那一天，所以寫日期
+  // 挪別天的店過來、這天又多出黃字：前面已經出現另一天的日期，「這天」會讀成那一天，所以寫日期（括號裡 11-29 起多講它原本那天補上誰；原話 #206）
   app.swapStop(THU, dinner.id, D); await settle();
-  assert.deepEqual(undoBar(), ['已把 8/13（四） 的 晚餐店 換成 街區D（從 8/14（五）挪過來）；8/13（四） 多 1 句提醒']);
+  assert.deepEqual(undoBar(), ['已把 8/13（四） 的 晚餐店 換成 街區D（從 8/14（五）挪過來，那天補上 街區Z）；8/13（四） 多 1 句提醒']);
   press('復原'); await settle();
   // 「或 B」同理（那一句講的是 A 排到哪一天，沒有這天的日期）：直接叫動作，把晚餐店換成街區
   app.chooseOption(THU, dinner.id, Z);

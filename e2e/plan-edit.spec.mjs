@@ -1,5 +1,5 @@
 // 規劃頁（底部的「整趟」）改一站的那幾個動作：不去了、換一家（含把別天已排的店挪過來）、讓引擎重排這天、一次性的復原與「關閉」、
-// 改動存在這支裝置與設定頁的「還原成打包版」、會重排的動作先出現「正在重排…」。測的是 app 4a0b82f 這一版真正的行為，畫面上的字照 src/ui/text.js。
+// 改動存在這支裝置與設定頁的「還原成打包版」、會重排的動作先出現「正在重排…」。測的是 app 4a0b82f 這一版真正的行為（挪店那三條 11-29 改成補站之後的行為），畫面上的字照 src/ui/text.js。
 //
 // 流程清單（一條流程至少一條測試；每一條都在暫存夾的複本上把功能改壞看過它紅）：
 //   不去了　　　　 1 那一站消失、復原列、按「復原」回來（原話 #171）
@@ -14,9 +14,10 @@
 //   　　　　　　　 8 選了一家：原位置換掉、其餘各站先後不變、那天變成「這天照你調過的順序排」、復原列、復原
 //   　　　　　　　 9 不是哪一餐的站：清單沒有餐別那一句；換了之後這天多出黃字，復原列接「；這天多 N 句提醒」
 //   　　　　　　　10 清單是空的那一站：照實寫（不是哪一餐一句、午餐一句）
-//   　　　　　　　11 選別天已經排了的店（挪過來）：小標、說明、兩天怎麼變、復原列的括號、復原兩天都回去
+//   　　　　　　　11 選別天已經排了的店（挪過來）：小標、說明、「選了：…」那一行、兩天怎麼變（它原本那天那一站由引擎補一家，原話 #206）、復原列的括號、復原兩天都回去
+//   　　　　　　　　 （補站的其餘情境——補不了、引擎排的站、早餐、換掉過的店——在 plan-refill.spec.mjs）
 //   　　　　　　　12 選當天勾了但排不進的那一家：它頂上那一站、「今天排不進」清空
-//   讓引擎重排這天 13 釘住解除、那天交回引擎、復原列；復原又釘回去
+//   讓引擎重排這天 13 釘住解除、那天交回引擎、復原列、挪店時補上的那一家還在；復原又釘回去
 //   　　　　　　　14 交回引擎之後有他勾的站排不進：復原列接「；X 排不進了」
 //   　　　　　　　14b 按了之後重新整理：那天還是交回引擎排的樣子、沒有釘回去
 //   存在這支裝置　15 改了之後重新整理還在（復原列不留）；設定頁「本機改動：N 天有改」
@@ -26,8 +27,9 @@
 //   　　　　　　　18 同一包再更新一次改動還在；收了比較新的包改動丟掉、行程換成新包的（第三天少一站），規劃頁頂端講一句
 //   正在重排…　　 19 不去了、復原、換一家、讓引擎重排這天：每一個都先畫出「正在重排…」再出結果
 // 不在這一支的範圍：早餐卡上的鍵與早餐的換一家、「或 B」、排到別天、走廊清單的升級成站、現場頁（現場套過走法的那天在規劃頁按「不去了」在 now.spec.mjs）。
-// 這個範圍裡還沒有測試的（11-29；假世界裡沒有這些情境）：換一家清單上別天「勾了沒排進」的小標與它的復原列寫法、把別天引擎排的店挪過來、
-// 一般的清單最多六家、「營業時間沒查到，要先確認」、有候選卻全被試排濾掉時的那半句、換掉主行程或指定站、引擎插的恢復站按「不去了」。
+// 這個範圍裡還沒有測試的（11-29；假世界裡沒有這些情境）：換一家清單上別天「勾了沒排進」的小標與它的復原列寫法、
+// 「營業時間沒查到，要先確認」、有候選卻全被試排濾掉時的那半句、換掉主行程或指定站、引擎插的恢復站按「不去了」。
+// （把別天引擎排的店挪過來、一般的清單最多六家，11-29 起在 plan-refill.spec.mjs。）
 import { test, expect, reloadOk, atLocal, DEFAULT_NOW } from './fixtures.mjs';
 import {
   openApp, loadPack, startWithPack, gotoTab, gotoPlan, dayBlock, stopCard, pressOnStop, readDay, stopNames, settled,
@@ -51,7 +53,10 @@ const NIGHT_CAFE = PE.P.cafeNight.name_zh;
 const SAY = {
   removed: (name, day) => `已把 ${name} 從 ${day} 拿掉`,
   swapped: (from, to, day) => `已把 ${day} 的 ${from} 換成 ${to}`,
-  movedFrom: (day) => `（從 ${day}挪過來）`,
+  movedFilled: (day, fill) => `（從 ${day}挪過來，那天補上 ${fill}）`,
+  willFill: (day, fill) => `選了：${day}那一站改成 ${fill}`,
+  // 補上的那一站卡上那一句：這一支只認開頭與它點名的那一家（整句在 plan-refill.spec.mjs 第 1 條釘——11-29 裁決 D-1 之後那一句不寫挪到哪一天）
+  refilledLead: /^補上的：/,
   unpinned: (day) => `已讓引擎重排 ${day}`,
   fell: (names) => `；${names} 排不進了`,
   moreWarnings: (n) => `；這天多 ${n} 句提醒`,
@@ -392,7 +397,7 @@ test('換一家清單是空的那一站：照實寫——不是哪一餐「附�
   await expect(lunch.getByRole('button'), '午餐店甲的清單上的店').toHaveCount(0);
 });
 
-test('換一家選別天已經排了的店（挪過來）：那家帶小標「3/12（五）已排」、清單上方一行說明；選了之後這天原位置換掉，它原本那天只少它一家、其餘先後不變、也變成釘住的日子、引擎不補站（多一句「今天沒排晚餐」）；復原列括號「（從 3/12（五）挪過來）」；復原兩天都回去', async ({ page }) => {
+test('換一家選別天已經排了的店（挪過來）：那家帶小標「3/12（五）已排」、清單上方一行說明、那一列先講「選了：3/12（五）那一站改成 居酒屋」；選了之後這天原位置換掉，它原本那天那一站由引擎補上居酒屋（原話 #206）、其餘先後不變、也變成釘住的日子、沒有少晚餐；復原列括號「（從 3/12（五）挪過來，那天補上 居酒屋）」；補上的那一家卡上多一句來由；復原兩天都回去', async ({ page }) => {
   await startWithPack(page);
   const before = await snapshot(page);
   const at1 = before[D1].findIndex((s) => s.name === N.dinnerA);
@@ -405,16 +410,24 @@ test('換一家選別天已經排了的店（挪過來）：那家帶小標「3/
   await expect(list.getByText(SAY.moveHint, { exact: true }), '清單上方那一行說明').toBeVisible();
   const elsewhere = swapOption(list, N.dinnerB);
   await expect(elsewhere.getByText(SAY.placedOn(DAY2), { exact: true }), '晚餐店乙的小標').toBeVisible();
+  await expect(elsewhere.getByText(SAY.willFill(DAY2, N.izakaya), { exact: true }), '晚餐店乙那一列先講選了之後第二天那一站改成誰').toBeVisible();
   await expect(swapOption(list, N.dinnerE).getByText(/已排$/), '哪一天都還沒排的店沒有小標').toHaveCount(0);
+  await expect(swapOption(list, N.dinnerE).getByText(/^選了：/), '哪一天都還沒排的店沒有「選了：…」那一行').toHaveCount(0);
   await elsewhere.click();
   await settled(page);
 
-  await expect(undoBar(page), '挪過來之後的復原列').toHaveText(undoLine(`${SAY.swapped(N.dinnerA, N.dinnerB, DAY1)}${SAY.movedFrom(DAY2)}；${DAY2} ${SAY.noDinner}`));
+  await expect(undoBar(page), '挪過來之後的復原列').toHaveText(undoLine(`${SAY.swapped(N.dinnerA, N.dinnerB, DAY1)}${SAY.movedFilled(DAY2, N.izakaya)}`));
   // 這天：晚餐店乙在晚餐店甲原本的位置，前面七站連時刻都不變
   await expectStops(page, D1, [...before[D1].slice(0, at1), { time: '17:53–19:23', name: N.dinnerB }, { time: '19:27–21:27', name: N.barA }], '挪過來之後這天：晚餐店乙在晚餐店甲原本的位置');
-  // 它原本那天：原順序少掉它一家，引擎沒有補站（app 4a0b82f 的現況；他 11-28 說這件事要先修——修了之後這一段照新的行為改）
-  await expectStops(page, D2, [...before[D2].slice(0, at2), { time: '18:30–20:30', name: N.barB }], '挪過來之後它原本那天：原順序只少晚餐店乙、沒有補站');
-  await expect(noDinner, '第二天日期下面多一句').toBeVisible();
+  // 它原本那天：那一站的換一家清單上第一家還沒排的店是居酒屋（多繞 6 分；能當晚餐）——引擎把它補在晚餐店乙原本的位置，前面七站連時刻都不變；
+  // 居酒屋待 120 分（晚餐店乙 90 分）、走過去少 1 分，後面的酒吧乙跟著晚（11-29 之前這裡是空著、多一句「今天沒排晚餐」：他說這件事要先修，原話 #206）
+  await expectStops(page, D2, [...before[D2].slice(0, at2), { time: '17:28–19:28', name: N.izakaya }, { time: '19:31–21:31', name: N.barB }], '挪過來之後它原本那天：那一站補上居酒屋、其餘先後不變');
+  await expect(noDinner, '第二天沒有少晚餐').toHaveCount(0);
+  const filledNote = stopCard(page, D2, N.izakaya).getByText(SAY.refilledLead);
+  await expect(filledNote, '補上的居酒屋卡上多一句來由').toBeVisible();
+  await expect(filledNote, '那一句點名原本排在這個位置的晚餐店乙').toContainText(N.dinnerB);
+  await expect(stopCard(page, D2, N.izakaya).getByRole('button', { name: T.swap, exact: true }), '補上的那一家有「換一家」').toBeVisible();
+  await expect(stopCard(page, D2, N.izakaya).getByRole('button', { name: T.remove, exact: true }), '補上的那一家有「不去了」').toBeVisible();
   await expect(pinnedNote(page, D1), '這天釘住').toBeVisible();
   await expect(pinnedNote(page, D2), '它原本那天也釘住').toBeVisible();
   await expect(unpinKey(page, D2), '第二天的「讓引擎重排這天」').toBeVisible();
@@ -424,7 +437,7 @@ test('換一家選別天已經排了的店（挪過來）：那家帶小標「3/
   await expectDays(page, before, '按了「復原」之後兩天都回到原樣');
   await expect(pinnedNote(page, D1), '復原之後第一天沒釘住').toHaveCount(0);
   await expect(pinnedNote(page, D2), '復原之後第二天沒釘住').toHaveCount(0);
-  await expect(noDinner, '復原之後第二天有晚餐').toHaveCount(0);
+  await expect(stopCard(page, D2, N.izakaya), '復原之後補上的居酒屋不在第二天').toHaveCount(0);
 });
 
 test('換一家選當天勾了但排不進的那一家：清單上有它（當天的店不帶日期小標）；選了它頂上那一站的位置，「今天排不進」就沒有東西了、被換掉的那一家也不會掉進去；復原回原樣', async ({ page }) => {
@@ -455,20 +468,22 @@ test('換一家選當天勾了但排不進的那一家：清單上有它（當�
 
 // ── 讓引擎重排這天 ──
 
-test('讓引擎重排這天：那天解除釘住、那一行小字消失、交回引擎重新排過，復原列「已讓引擎重排 …」；別的釘住的日子不動；按「復原」又釘回原本調過的順序', async ({ page }) => {
+test('讓引擎重排這天：那天解除釘住、那一行小字消失、交回引擎重新排過，復原列「已讓引擎重排 …」；挪店時補上的那一家還在（它是一筆勾選，交回引擎不會又少晚餐）；別的釘住的日子不動；按「復原」又釘回原本調過的順序', async ({ page }) => {
   await startWithPack(page);
-  await swapTo(page, D1, N.dinnerA, N.dinnerB);   // 把第二天的晚餐店乙挪到第一天：兩天都釘住，第二天少了晚餐
+  await swapTo(page, D1, N.dinnerA, N.dinnerB);   // 把第二天的晚餐店乙挪到第一天：兩天都釘住，第二天那一站由引擎補上居酒屋
   const pinned = await snapshot(page);
   await expect(pinnedNote(page, D2), '挪店之後第二天釘住').toBeVisible();
+  expect(pinned[D2].map((s) => s.name), '挪店之後第二天補上了居酒屋').toContain(N.izakaya);
 
   await unpinKey(page, D2).click();
   await settled(page);
   await expect(undoBar(page), '按了「讓引擎重排這天」之後的復原列').toHaveText(undoLine(SAY.unpinned(DAY2)));
   await expect(pinnedNote(page, D2), '第二天那一行小字消失').toHaveCount(0);
   await expect(unpinKey(page, D2), '第二天那顆鍵也收掉').toHaveCount(0);
-  // 交回引擎：整天重新排過（這個世界裡先後會變；引擎改了排法剛好一樣的話，換一個會變的情境）
+  // 交回引擎：整天重新排過。補上的居酒屋是一筆勾選，還在（11-29 之前挪店不補站，交回引擎晚餐也補不回來——引擎自己不挑午晚餐）
   const after = await stopNames(page, D2);
-  expect(after, '第二天交回引擎之後不再是調過的那個順序').not.toEqual(pinned[D2].map((s) => s.name));
+  expect(after, '補上的居酒屋還在第二天').toContain(N.izakaya);
+  await expect(dayBlock(page, D2).getByText(SAY.noDinner, { exact: true }), '交回引擎之後第二天還是有晚餐').toHaveCount(0);
   for (const pick of BASE.PICKS[D2]) if (pick !== P.dinnerB) expect(after, `第二天他勾的 ${pick.name_zh} 還在`).toContain(pick.name_zh);
   expect(after, '晚餐店乙已經挪到第一天，不會回到第二天').not.toContain(N.dinnerB);
   await expect(pinnedNote(page, D1), '第一天還是釘住的').toBeVisible();
@@ -521,18 +536,23 @@ test('讓引擎重排這天之後重新整理：那天還是交回引擎排的�
 
 // ── 改動存在這支裝置 ──
 
-test('改動存在這支裝置：挪店之後重新整理，兩天的改動與「這天照你調過的順序排」都還在、復原列不留；設定頁寫「本機改動：2 天有改」', async ({ page }) => {
+test('改動存在這支裝置：挪店之後重新整理，兩天的改動（含引擎補上的那一家與它卡上那一句）與「這天照你調過的順序排」都還在、復原列不留；設定頁寫「本機改動：2 天有改」', async ({ page }) => {
+  // 基本世界這兩天的早餐是引擎挑的、引擎重排時會順手存檔：「動作自己有沒有存」在這裡驗不到，那一件在 plan-refill.spec.mjs 用沒有早餐店的世界驗
   await startWithPack(page);
   const packed = await snapshot(page);
   await swapTo(page, D1, N.dinnerA, N.dinnerB);
   const edited = await snapshot(page);
   expect(edited[D1], '挪店之後第一天跟打包那一版不一樣').not.toEqual(packed[D1]);
   expect(edited[D2], '挪店之後第二天跟打包那一版不一樣').not.toEqual(packed[D2]);
+  expect(edited[D2].map((s) => s.name), '挪店之後第二天補上了居酒屋').toContain(N.izakaya);
   await expect(undoBar(page), '挪店之後有復原列').toBeVisible();
 
   await reloadOk(page);
   await planReady(page);
   await expectDays(page, edited, '重新整理之後改動還在');
+  const filledNote = stopCard(page, D2, N.izakaya).getByText(SAY.refilledLead);
+  await expect(filledNote, '重新整理之後補上的居酒屋卡上那一句還在').toBeVisible();
+  await expect(filledNote, '重新整理之後那一句還是點名晚餐店乙').toContainText(N.dinnerB);
   await expect(pinnedNote(page, D1), '重新整理之後第一天還是釘住的').toBeVisible();
   await expect(pinnedNote(page, D2), '重新整理之後第二天還是釘住的').toBeVisible();
   await expect(undoBar(page), '重新整理之後不能再復原那個動作').toHaveCount(0);

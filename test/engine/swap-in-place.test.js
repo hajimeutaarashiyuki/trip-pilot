@@ -420,3 +420,60 @@ test('清單列帶小標的候選之前，原本那天也一起試排（pinnedSw
   const blind = planTrip({ trip: swapInPlace({ trip, date: THU, fromPoiId: C.id, toPoi: hub, plan: before.days[0].plan, pois: poisOf(world), at: AT, baseline: before }), pois: poisOf(world), ...args });
   assert.deepEqual(blind.days[1].plan.dropped.map((x) => x.poi.id), [p2.id]);
 });
+
+// ---- 換回來要回到原樣（主控 11-29 的裁決 D-6；推導）----
+// 審查在正本上量到的（七天包有一站換成當天勾了沒排進的那一家、再從「之前換掉的」換回來）：原本那一站的停留從 60 分變 45 分、換進來那一家原本那筆勾選不見。
+// 根因是 11-24 就有的寫法：換進來的是當天自己的勾選時，被換掉那一筆整筆拿掉；換回來時新的那一筆沿用換進來那一筆的欄位（停留是別家的）。
+const { unpinDay } = await import('../../src/engine/insert.js');
+const stamped = (plan) => plan.sequence.map((s) => [s.poi.id, s.startMin, s.endMin]);
+
+test('換進來的是當天勾了沒排進的那一家、再換回來：被換掉的那一筆照原樣回來（停留、優先度、在勾選裡的位置），換進來的那一家回到「勾了沒排進」（照它原本那一筆，不是換掉過的店）；那天逐站逐時刻跟一開始相同', () => {
+  // 三家咖啡廳勾在同一天（同類一天最多 2 家）：咖啡三排不進。每一筆勾選都帶自己的停留（正本的旅程檔就是這樣）
+  const c1 = cafe('咖啡一', { my: { rating: 5 } }); const c2 = cafe('咖啡二', { my: { rating: 5 } }); const c3 = cafe('咖啡三');
+  const world = [A, B, c1, c2, c3];
+  const picks = [{ poiId: A.id, priority: 'want' }, { poiId: c1.id, priority: 'must', dwellMin: 75 }, { poiId: B.id, priority: 'want' }, { poiId: c2.id, priority: 'want', dwellMin: 50 }, { poiId: c3.id, priority: 'maybe', dwellMin: 45 }];
+  const trip = tripOf([{ date: THU, picks }]);
+  const d0 = run(trip, world).days[0].plan;
+  assert.deepEqual([d0.dropped.map((x) => x.poi.id), d0.sequence.find((s) => s.poi.id === c1.id).dwellMin], [[c3.id], 75], `咖啡三排不進、咖啡一待 75 分：${ids(d0).join('→')}`);
+  // 換過去：咖啡一 → 咖啡三（當天自己的勾選）
+  const t1 = swapInPlace({ trip, date: THU, fromPoiId: c1.id, toPoi: c3, plan: d0, pois: poisOf(world), at: AT });
+  assert.deepEqual(dayOf(t1, THU).picks.map((p) => [p.poiId, p.priority, p.dwellMin ?? null]), [[A.id, 'want', null], [B.id, 'want', null], [c2.id, 'want', 50], [c3.id, 'must', 45]], '咖啡一那筆拿掉；咖啡三自己那筆留著、優先度取高的');
+  assert.deepEqual(dayOf(t1, THU).swapped, [{ from: c1.id, to: c3.id, at: AT, fromPick: picks[1], fromIndex: 1, toPick: picks[4], toIndex: 4, hold: true }], '被換掉的那一筆與換進來那一家原本的那一筆都記在換站紀錄上');
+  const d1 = run(t1, world).days[0].plan;
+  assert.deepEqual([ids(d1), d1.dropped], [ids(d0).map((id) => (id === c1.id ? c3.id : id)), []]);
+  // 清單的試排：換回去要列得到（咖啡三會回到排不進，那是本意、不算壞事）
+  assert.equal(pinnedSwapCheck({ trip: t1, date: THU, fromPoiId: c3.id, plan: d1, pois: poisOf(world), planArgs: argsOf() })(c1), true);
+  // 換回來：咖啡三 → 咖啡一
+  const t2 = swapInPlace({ trip: t1, date: THU, fromPoiId: c3.id, toPoi: c1, plan: d1, pois: poisOf(world), at: AT });
+  assert.deepEqual(dayOf(t2, THU).picks, picks, '勾選逐筆、逐欄位、連先後都跟一開始相同');
+  assert.deepEqual(dayOf(t2, THU).swapped.map((x) => [x.from, x.to, x.hold ?? false]), [[c1.id, c3.id, false], [c3.id, c1.id, false]], '兩家都不是換掉過的店：咖啡一回來了、咖啡三還是那天的勾選');
+  assert.deepEqual([[...heldSwaps(t2).pre], [...heldSwaps(t2).late]], [[], []]);
+  const d2 = run(t2, world).days[0].plan;
+  assert.deepEqual([stamped(d2), d2.dropped.map((x) => x.poi.id), d2.pinned], [stamped(d0), [c3.id], true], '那天逐站逐時刻跟一開始相同、咖啡三回到排不進（那天照舊釘住）');
+  assert.equal(dayOf(t1, THU).picks.length, 4, '不改傳入的');
+  // 交回引擎重排：跟一開始沒釘住時排出來的一樣
+  const d3 = run(unpinDay(t2, THU), world).days[0].plan;
+  assert.deepEqual([stamped(d3), d3.dropped.map((x) => x.poi.id)], [stamped(d0), [c3.id]]);
+});
+
+test('換回來沿著那個位置的換站紀錄找回原本那一筆：咖啡一 → 沒勾過的咖啡甲 → 當天勾了沒排進的咖啡三 → 咖啡一，咖啡一的停留還是它自己的；不是換回來（換成別家）照舊——被換掉的那一家是換掉過的店', () => {
+  const c1 = cafe('咖啡一', { my: { rating: 5 } }); const c2 = cafe('咖啡二', { my: { rating: 5 } }); const c3 = cafe('咖啡三'); const cx = cafe('咖啡甲'); const cy = cafe('咖啡乙');
+  const world = [A, B, c1, c2, c3, cx, cy];
+  const picks = [{ poiId: A.id, priority: 'want' }, { poiId: c1.id, priority: 'want', dwellMin: 75 }, { poiId: B.id, priority: 'want' }, { poiId: c2.id, priority: 'want', dwellMin: 50 }, { poiId: c3.id, priority: 'want', dwellMin: 45 }];
+  const trip = tripOf([{ date: THU, picks }]);
+  const step = (t, from, to) => swapInPlace({ trip: t, date: THU, fromPoiId: from.id, toPoi: to, plan: run(t, world).days[0].plan, pois: poisOf(world), at: AT });
+  const d0 = run(trip, world).days[0].plan;
+  assert.deepEqual(d0.dropped.map((x) => x.poi.id), [c3.id], ids(d0).join('→'));
+  const t1 = step(trip, c1, cx);
+  assert.deepEqual(dayOf(t1, THU).swapped, [{ from: c1.id, to: cx.id, at: AT, hold: true }], '換成沒勾過的店：紀錄跟以前一樣（那一筆原位置換掉、欄位沿用，沒有東西要另外記）');
+  const t2 = step(t1, cx, c3);
+  const t3 = step(t2, c3, c1);
+  assert.deepEqual(dayOf(t3, THU).picks, picks, '咖啡一照它原本那一筆回來、咖啡三回到它原本那一筆');
+  const d3 = run(t3, world).days[0].plan;
+  assert.deepEqual([stamped(d3), d3.dropped.map((x) => x.poi.id)], [stamped(d0), [c3.id]]);
+  assert.deepEqual([...heldSwaps(t3).pre, ...heldSwaps(t3).late], [cx.id], '中間那一家（咖啡甲）是他換掉的');
+  // 不是換回來：咖啡三（當天的勾選換進來的）換成沒勾過的咖啡乙——照舊，咖啡三變成換掉過的店、不留在勾選裡
+  const other = step(swapInPlace({ trip, date: THU, fromPoiId: c1.id, toPoi: c3, plan: d0, pois: poisOf(world), at: AT }), c3, cy);
+  assert.deepEqual(dayOf(other, THU).picks.map((p) => p.poiId), [A.id, B.id, c2.id, cy.id]);
+  assert.deepEqual([...heldSwaps(other).pre].sort(), [c1.id, c3.id].sort());
+});

@@ -82,10 +82,20 @@ export function isLockedStop(s) {
 // ── 釘住的順序（旅程檔 days[].pinned）──
 
 /**
- * 旅程檔那天的 pinned：形狀對才回 { at, sequence: [{ poiId, dwellMin?, insertedBy?, priority?, slotOpenMin?, off? }] }，沒有或寫壞回 null（那天照常搜尋）。
+ * 「引擎補上的」記號（11-29；engine/choices.js 挪店補站）：{ from: 原本排在這個位置、被挪走的那一家的 id, to: 它被挪到哪一天, own? }；形狀不對回 null。
+ * 記在兩個地方：補的那一家是一筆勾選時在 picks[].refill、是引擎排的站時在 pinned.sequence[].refill（排出來的 stop 也帶著）。站卡拿它寫那一句來由。
+ * own: true（只有勾選那一種會有；主控 11-29 裁決 D-3）＝補上去的是他那天本來就勾了、沒排進的站——那是他的勾選；沒有這個鍵＝引擎替他挑的店
+ * （卡上不出二選一：engine/choices.js engineFilledPicks）。
+ */
+export function refillMark(v) {
+  return isObj(v) && typeof v.from === 'string' && v.from && typeof v.to === 'string' && v.to ? { from: v.from, to: v.to, ...(v.own === true ? { own: true } : {}) } : null;
+}
+
+/**
+ * 旅程檔那天的 pinned：形狀對才回 { at, sequence: [{ poiId, dwellMin?, insertedBy?, priority?, slotOpenMin?, off?, refill? }] }，沒有或寫壞回 null（那天照常搜尋）。
  * sequence 裡看不懂的筆跳過、同一家店只留第一筆；空陣列也算釘住（他把站都拿掉了，那天照樣不搜尋）。
  * slotOpenMin：那一站記的時候排在當天第二段以後的營業時間，那一段的開門時刻（slotOpenOf）。off: true（只有引擎站有）：記著但不排——撞到別站被讓掉的引擎站，
- * 留這一筆是為了別天照樣不拿它（repinnedSequence）。
+ * 留這一筆是為了別天照樣不拿它（repinnedSequence）。refill（只有排著的引擎站有）：這一筆是挪店之後引擎補上的（refillMark）。
  */
 export function pinnedOf(tripDay) {
   const p = tripDay?.pinned;
@@ -101,6 +111,7 @@ export function pinnedOf(tripDay) {
       ...(e.insertedBy === 'engine' ? { insertedBy: 'engine', priority: typeof e.priority === 'string' && e.priority ? e.priority : 'rest' } : {}),
       ...(Number.isFinite(e.slotOpenMin) ? { slotOpenMin: e.slotOpenMin } : {}),
       ...(e.insertedBy === 'engine' && e.off === true ? { off: true } : {}),
+      ...(e.insertedBy === 'engine' && e.off !== true && refillMark(e.refill) ? { refill: refillMark(e.refill) } : {}),
     });
   }
   return { at: typeof p.at === 'string' ? p.at : null, sequence };
@@ -139,6 +150,7 @@ export function pinEntriesOf(sequence = [], date = null) {
       dwellMin: s.dwellMin - (s.flexedMin ?? 0),
       ...(s.insertedBy ? { insertedBy: s.insertedBy, priority: s.priority } : {}),
       ...(Number.isFinite(slot) ? { slotOpenMin: slot } : {}),
+      ...(s.insertedBy && refillMark(s.refill) ? { refill: refillMark(s.refill) } : {}),   // 引擎補上的站：來由跟著站走，順序重寫（安插）之後還在
     };
   });
 }
@@ -147,6 +159,17 @@ export function pinEntriesOf(sequence = [], date = null) {
 export function pinnedEngineIds(trip) {
   const out = new Set();
   for (const d of trip?.days ?? []) for (const e of pinnedOf(d)?.sequence ?? []) if (e.insertedBy === 'engine') out.add(e.poiId);
+  return out;
+}
+
+/**
+ * 整趟「挪店之後引擎補上、記成引擎站」的那幾家 id（釘住的順序裡帶 refill 的引擎站；11-29）。
+ * engine/trip.js 拿它分辨：這幾家在補之前哪一天都沒排，所以在每一天都是「挑好引擎插站的名單之後才拿掉」（pinnedEngineIds 已經收了它們），
+ * 不能像原本就是那天引擎插的站一樣，從那天之後算成「前幾天插過的、一開始就扣掉」——那樣後面日子的名單會遞補一家、行程跟著變。
+ */
+export function refillEngineIds(trip) {
+  const out = new Set();
+  for (const d of trip?.days ?? []) for (const e of pinnedOf(d)?.sequence ?? []) if (e.refill) out.add(e.poiId);
   return out;
 }
 
@@ -336,13 +359,14 @@ export function pickStopOf(c, dwellMin, settings = {}) {
   };
 }
 
-/** 記在 pinned 裡的引擎站 → stop 形狀（還沒定時刻）。空檔限制不留。 */
+/** 記在 pinned 裡的引擎站 → stop 形狀（還沒定時刻）。空檔限制不留。挪店之後引擎補上的那一筆（entry.refill）把來由帶到 stop 上（有才帶這個鍵）。 */
 function engineStopOf(poi, entry, settings) {
   const fixed = Number.isFinite(entry.dwellMin) && entry.dwellMin > 0;
-  if (entry.priority === 'breakfast') { const s = breakfastStop(poi, settings); return fixed ? { ...s, dwellMin: entry.dwellMin } : s; }
+  const fill = entry.refill ? { refill: entry.refill } : {};
+  if (entry.priority === 'breakfast') { const s = breakfastStop(poi, settings); return { ...s, ...(fixed ? { dwellMin: entry.dwellMin } : {}), ...fill }; }
   return {
     poi, dwellMin: fixed ? entry.dwellMin : (poi.dwellMin ?? 30), isAnchor: false, designated: false, priority: entry.priority ?? 'rest', fixedWindow: null,
-    optional: true, insertedBy: 'engine', gap: null, errand: false, deferredFrom: null,
+    optional: true, insertedBy: 'engine', gap: null, errand: false, deferredFrom: null, ...fill,
   };
 }
 

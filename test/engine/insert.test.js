@@ -555,7 +555,8 @@ test('chooseDay（換一家、二選一選了 B，那一天怎麼改）：候選
   // 今天排不進的那家（咖啡丁）頂掉咖啡甲
   const day = chooseDay(dayOf(trip, THU), ca.id, cd, AT);
   assert.deepEqual(day.picks, [...want(lunch.id, cb.id, dinner.id), { poiId: cd.id, priority: 'must' }], 'A 那筆拿掉、B 自己那筆留著，優先度取兩者之間高的');
-  assert.deepEqual(day.swapped, [{ from: ca.id, to: cd.id, at: AT }]);
+  // 11-29（裁決 D-6）：這一種 A 那筆是整筆拿掉的，兩筆原本的樣子與位置記在紀錄上，換回來時照著還原（test/engine/swap-in-place.test.js）
+  assert.deepEqual(day.swapped, [{ from: ca.id, to: cd.id, at: AT, fromPick: { poiId: ca.id, priority: 'want' }, fromIndex: 1, toPick: { poiId: cd.id, priority: 'must' }, toIndex: 4 }]);
   assert.deepEqual(day.pinned.sequence.map((e) => e.poiId), [lunch.id, cd.id, cb.id, dinner.id], '釘住的順序裡 A 的那一筆原位置換成 B');
   assert.deepEqual(dayOf(trip, THU).pinned.sequence.map((e) => e.poiId), [lunch.id, ca.id, cb.id, dinner.id], '不改傳入的');
   assert.deepEqual(ids(run({ ...trip, days: [day, ...trip.days.slice(1)] }, world).days[0].plan), [lunch.id, cd.id, cb.id, dinner.id]);

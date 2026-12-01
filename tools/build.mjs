@@ -27,6 +27,10 @@ export async function build({ outDir = dist } = {}) {
     // 11-12 量的（頁面外殼＋程式，bytes）：不壓縮 449,803、只去空白 347,848、再加語法縮寫 336,089、全開（含改名）278,845。
     // 取只去空白：過得了上限（409,600）、還有 61,752；函式與變數的名字都還在，手機上出錯時看到的名字對得回原始碼（沒有 source map）。之後再長到不夠才往下一級開
     minifyWhitespace: true,
+    // 11-29 往下開一級：再加語法縮寫（主控的裁決 A-5／D-10；上限 409,600 不動）。挪店補站那一批做完（12-01 量的，bytes），只去空白是 408,515、離上限只剩 1,085；
+    // 加語法縮寫之後 394,198（省 14,317、還有 15,402）。不改名：函式與變數的名字照舊都在（test/smoke.test.js 驗 function renderPlanner( 還在）。
+    // 端對端測試跑的是這一份壓過的建置（e2e/server.mjs 每一輪照這裡建），手機上跑的也是。再不夠的下一級是改名（minifyIdentifiers），名字就對不回原始碼了，要先問
+    minifySyntax: true,
   });
   const appCode = app.outputFiles[0].text;
   const version = `${stamp()}-${createHash('sha256').update(appCode).digest('hex').slice(0, 8)}`;

@@ -79,8 +79,9 @@ test('挪店那一句的後半（11-24 傍晚主控定的短寫法）：那家�
   };
   const moved = { date: FRI, poiId: '丁' };
   const changes = otherDayChanges({ before, after, dates: [THU], moved });
-  assert.deepEqual(changes.map((c) => [c.date, names(c.revived), c.warned, names(c.gone)]), [[FRI, ['戊'], ['今天沒排晚餐'], []]], '那家自己不見了不算；只比整天的黃字，每站的不比');
-  assert.equal(otherDaysText(changes, 2, FRI), '8/14（五） 戊 排進來了、今天沒排晚餐');
+  // 11-29 起（主控裁決 D-8）那天掛在站上的黃字多了幾句也講——只寫句數，接在那天那一段最後（跟這天的「多 N 句提醒」同一套算法）；整天的那幾句照舊逐句講
+  assert.deepEqual(changes.map((c) => [c.date, names(c.revived), c.warned, c.more, names(c.gone)]), [[FRI, ['戊'], ['今天沒排晚餐'], 1, []]], '那家自己不見了不算；整天的黃字逐句講，掛在站上的只數句數');
+  assert.equal(otherDaysText(changes, 2, FRI), '8/14（五） 戊 排進來了、今天沒排晚餐、多 1 句提醒');
   // 引擎排的早餐被挪走、那天沒有別家早餐：只講多出來的那一句提示
   const bf = otherDayChanges({ before: { [FRI]: plan([engine('早一', 'breakfast'), stop('丙')], { breakfast: '早一' }) }, after: { [FRI]: withWarn(plan([stop('丙')]), [warn('今天沒排早餐', { ruleId: 'breakfast-slot', hint: true })]) }, dates: [], moved: { date: FRI, poiId: '早一' } });
   assert.equal(otherDaysText(bf, 2, FRI), '8/14（五） 今天沒排早餐');
@@ -88,10 +89,31 @@ test('挪店那一句的後半（11-24 傍晚主控定的短寫法）：那家�
   assert.equal(otherDaysText(otherDayChanges({ before: { [FRI]: plan([stop('丙'), stop('丁')]) }, after: { [FRI]: plan([stop('丙')]) }, dates: [], moved }), 2, FRI), '');
   // 第三天也變了（照理不會）：那一天照舊掛「別天跟著變了：」，接在原本那天後面
   const third = otherDayChanges({ before, after: { ...after, [SAT]: plan([stop('己'), engine('順路二')]) }, dates: [THU], moved });
-  assert.equal(otherDaysText(third, 2, FRI), '8/14（五） 戊 排進來了、今天沒排晚餐；別天跟著變了：8/15（六） 引擎排的 順路一 換成 順路二');
+  assert.equal(otherDaysText(third, 2, FRI), '8/14（五） 戊 排進來了、今天沒排晚餐、多 1 句提醒；別天跟著變了：8/15（六） 引擎排的 順路一 換成 順路二');
   // 沒給那一天（別的動作）：照舊整句掛開頭
-  assert.equal(otherDaysText(third), '別天跟著變了：8/14（五） 戊 排進來了、今天沒排晚餐；8/15（六） 引擎排的 順路一 換成 順路二');
+  assert.equal(otherDaysText(third), '別天跟著變了：8/14（五） 戊 排進來了、今天沒排晚餐、多 1 句提醒；8/15（六） 引擎排的 順路一 換成 順路二');
   for (const s of [otherDaysText(changes, 2, FRI), otherDaysText(third, 2, FRI)]) assert.doesNotMatch(s, /undefined|\[object|NaN|null|多一句/);
+});
+
+test('挪店那一句講它原本那天站上多出的黃字（11-29 主控裁決 D-8）：只有站上多了黃字就是「8/14（五） 多 N 句提醒」；補上的那一家當成被挪走的那一站比（同一條黃字只是換了店名不算）；等開門、累積型照畫面的算法；只是勾了沒排進的那一種不數', () => {
+  const w = (ruleId, poiId, msg) => ({ ruleId, code: 'soft', poiId, msg });
+  const day = (ids, warnings = []) => ({ plan: { sequence: ids.map((id) => stop(id)), dropped: [], meals: { breakfast: null, lunch: null, dinner: null }, warnings } });
+  const one = (b, a, moved) => otherDaysText(otherDayChanges({ before: { [FRI]: b }, after: { [FRI]: a }, dates: [THU], moved: { date: FRI, ...moved } }), 2, FRI);
+  // 空著：咖啡與晚餐之間的街區被挪走，兩個坐下來的站連著——那天什麼站都沒多沒少（被挪走的那一家不算），只有站上多一句
+  const before = day(['咖啡', '街區', '晚餐'], [w('backtrack', '晚餐', '到 晚餐 這段走回頭路 3 分')]);
+  assert.equal(one(before, day(['咖啡', '晚餐'], [w('backtrack', '晚餐', '到 晚餐 這段走回頭路 5 分'), w('recovery-run', '晚餐', '咖啡接著晚餐，兩個坐下來的站連著')]), { poiId: '街區', how: 'placed' }), '8/14（五） 多 1 句提醒');
+  // 補上：補的那一家沿用被挪走那一站的同一條黃字（只是換了店名）不算；它自己多帶的才算；別站多的也算
+  const had = day(['咖啡', '街區', '晚餐'], [w('backtrack', '街區', '到 街區 這段走回頭路 3 分')]);
+  const filled = (warnings) => day(['咖啡', '補的', '晚餐'], warnings);
+  assert.equal(one(had, filled([w('backtrack', '補的', '到 補的 這段走回頭路 4 分')]), { poiId: '街區', how: 'placed', fillId: '補的' }), '', '同一條黃字換了店名：不算，那天一個字都不用講');
+  assert.equal(one(had, filled([w('backtrack', '補的', '到 補的 這段走回頭路 4 分'), w('cafe-adjacent', '補的', '咖啡接著補的，兩家咖啡廳連著'), w('recovery-run', '晚餐', '補的接著晚餐，兩個坐下來的站連著')]), { poiId: '街區', how: 'engine', fillId: '補的' }), '8/14（五） 多 2 句提醒');
+  // 等開門那一句寫在移動那一行、不算；累積型一天只算一次
+  assert.equal(one(had, filled([w('backtrack', '補的', 'x'), w('wait-at-door', '晚餐', '到 晚餐 要在門口等 51 分'), w('walk-budget', '補的', '今天走路會到 160 分，超過上限 150'), w('walk-budget', '晚餐', '今天走路會到 170 分，超過上限 150')]), { poiId: '街區', how: 'placed', fillId: '補的' }), '8/14（五） 多 1 句提醒');
+  // 只是勾了沒排進的那一家被挪走：那天畫面上沒有站要動，不數（那天因此重排出來不一樣時照舊由別的欄位講）
+  const moved = otherDayChanges({ before: { [FRI]: before }, after: { [FRI]: day(['咖啡', '街區', '晚餐'], [...before.plan.warnings, w('recovery-run', '晚餐', 'x')]) }, dates: [THU], moved: { date: FRI, poiId: '別家', how: 'dropped' } });
+  assert.deepEqual(moved, []);
+  // 沒有挪店（別的動作）：別天照舊不比黃字
+  assert.deepEqual(otherDayChanges({ before: { [FRI]: before }, after: { [FRI]: day(['咖啡', '街區', '晚餐'], [...before.plan.warnings, w('recovery-run', '晚餐', 'x')]) }, dates: [THU] }), []);
 });
 
 test('這天多幾句提醒（addedWarnings；11-24 傍晚主控定：復原列只寫句數）：照畫面畫的那一批數——整天的＋每站的；換了店名的同一句、數字變了的同一句、累積型掛到別站都不算多出來的', () => {

@@ -6,13 +6,14 @@
 // 「這一站是哪一餐」一律看 plan.meals（rules/_slots.js，全引擎同一把尺）；寫回 state 在 app.js（swapStop、breakfastOff、breakfastBack、takeBreakfast），畫在 planner.js／now.js。
 import { mealOfStop, mealNoteOf, MEAL_NAMES } from '../rules/_slots.js';
 import { swapCandidates, samePlace } from '../engine/swap.js';
-import { pinnedSwapCheck, breakfastSwapCheck, lockedPick } from '../engine/choices.js';
+import { swapOutcome, breakfastSwapCheck, lockedPick, heldIds, slotOrigins } from '../engine/choices.js';
 import { planArgsOf } from './plan-args.js';
 import { breakfastKind, breakfastSwapCandidates } from '../engine/breakfast.js';
-import { isLockedStop } from '../engine/insert.js';
+import { isLockedStop, refillMark } from '../engine/insert.js';
 import { pickedOrRemoved, resolveHome } from '../engine/trip.js';
 import { TEXT } from './text.js';
 import { dateLabel } from './dom.js';
+import { shortName } from './corridor.js';
 
 /** 這一站是這天的哪一餐（'breakfast'｜'lunch'｜'dinner'），不是哪一餐回 null。 */
 export function mealOf(plan, stop) {
@@ -79,8 +80,37 @@ export function elsewhereOf(state, date) {
 export const SWAP_LIST_MAX = 6;
 
 /**
- * 這一站按「換一家」要畫的清單：{ meal, title, breakfast, cands: [{ poi, detourMin, open, note, from, tag }], hint, empty }——cands 就是畫面上畫的那幾家
- * （最多 SWAP_LIST_MAX；早餐的清單不限）。
+ * 清單上帶日期小標的那一家，選之前先講它原本那天會怎樣（11-29；原話 #206 的落地，字是主控定的）：outcome＝engine/choices.js swapOutcome 對那一家的結果、from＝elsewhereOf 的那一筆。
+ * 回 { text, warn }；它在那天沒有位置要補（只是勾了沒排進）回 null、不寫。
+ * - text：那個位置引擎會補一家「選了：8/12（三）那一站改成 X」（店名用短的）；補不了「選了：8/12（三）那一站會空著」，被挪走的是那天的某一餐、那天因此少了那一餐「選了：8/12（三）會少晚餐」。
+ *   照實講（主控 11-29 裁決 D-2）：補上（或空著）之後那天多了「今晚沒排夜間站」就在最後接半句「，那天會少夜間站」——寫「改成 X」的不一定沒有代價
+ *   （被挪走的是那天唯一的夜間站、補上的只當晚餐）。少一餐又少夜間站時兩件都講（「…會少晚餐，那天會少夜間站」；推導）。
+ * - warn：那一行要不要用黃字的顏色（主控 11-29 裁決 B-1／D-2）——那天因此多出黃字等級的整天提醒（今天沒排晚餐、今天沒排午餐、今晚沒排夜間站這一類）才是；
+ *   多的只有提示樣式的那一句（「今天沒排早餐」，那天自己畫的也是灰色）、或一句都沒多（改成 X、空著但不是哪一餐也不是夜間站），照舊是灰色。
+ *   看的是試排出來的那一版比原本多了哪幾句（swapOutcome 的 refills[].dayWarned），不是照字面猜：那天不看那一餐（少了卻沒多出黃字）就不是黃字的顏色。
+ */
+export function swapWillOf(outcome, from) {
+  const r = from ? (outcome?.refills ?? []).find((x) => x.date === from.date) : null;
+  if (!r) return null;
+  const day = dateLabel(r.date);
+  const added = r.dayWarned ?? [];
+  const lead = r.fill ? TEXT.swapWill.fill(day, shortName(r.fill.name_zh ?? r.fill.id)) : r.lost ? TEXT.swapWill.lose(day, MEAL_NAMES[r.lost] ?? '') : TEXT.swapWill.empty(day);
+  return { text: `${lead}${added.some((w) => w.ruleId === 'night-slot') ? TEXT.swapWill.night : ''}`, warn: added.some((w) => !w.hint) };
+}
+
+/**
+ * 這一站是挪店之後引擎補上的嗎（11-29）：是回 { from, to, own? }（原本排在這裡、被挪走的那一家的 id，與它挪到哪一天），不是回 null。
+ * 補的那一家是他的勾選：記在旅程檔那天那一筆勾選上（picks[].refill）；記成引擎排的站：記在釘住的順序上、排出來的 stop 帶著（stop.refill）。tripDay＝旅程檔那一天。
+ * own: true＝補上去的是他那天本來就勾了、沒排進的站（他的勾選，卡上照舊可以出二選一）；沒有 own 的是引擎替他挑的店（engine/insert.js refillMark；11-29 裁決 D-3）。
+ */
+export function refillOf(tripDay, stop) {
+  if (!stop?.poi) return null;
+  return refillMark(stop.insertedBy ? stop.refill : (tripDay?.picks ?? []).find((p) => p?.poiId === stop.poi.id)?.refill);
+}
+
+/**
+ * 這一站按「換一家」要畫的清單：{ meal, title, breakfast, cands: [{ poi, detourMin, open, note, from, tag, held, will, willWarn }], hint, empty }——cands 就是畫面上畫的那幾家
+ * （一般的清單：換掉過的店全列，其餘最多 SWAP_LIST_MAX；早餐的清單不限）。
  * - meal：這一站是哪一餐（null＝不是哪一餐）；title：清單最上面那一句「晚餐換一家」「早餐換一家」，不是哪一餐就是 null（不寫）。
  * - hint：清單裡只要有一家帶小標（別天已經排了的店）就是那一句說明「標了日期的店原本在那一天，選了就挪到這裡」，畫在 title 下面（沒有 title 就在最上面）；
  *   一家都沒有是 null（11-24 傍晚主控定：整份清單六家全帶「8/17（一）已排」時他看不出選了會怎樣）。
@@ -90,8 +120,14 @@ export const SWAP_LIST_MAX = 6;
  * - 其餘：engine/swap.js swapCandidates（午餐晚餐只列能當那一餐的店、店型不限；不是哪一餐只列同店型）。day 給了：主行程不在序列裡時也認得出活動日。
  *   先後（主控 11-24 定）：哪一天都還沒排的店在前（當天勾了但排不進的也算，選了就是這一站換成它），別天已經排了的店（elsewhereOf：他勾的——排進去的與勾了沒排進的——、引擎排的，
  *   含同一處的另一筆）排在後面，各自照 swapCandidates 的先後；取前 SWAP_LIST_MAX 家＝先取還沒排的，不滿才用別天已排的補。別天的必去、指定、主行程、固定時段的站不列（那一天不能少了它；推導）。
- *   每一家都真的換過去試排一次才列（engine/choices.js pinnedSwapCheck；11-24 起不分釘不釘住——換一家一律原位置換掉、把那天釘住）：照先後一家一家試、湊滿要畫的家數就停。
- * - from：別天已經排了的那幾家是 elsewhereOf 的那一筆（{ date, how, poiId }），其餘 null；tag：畫在店名後面的小標「8/15（六）已排」「8/13（四）勾了沒排進」，沒有是 null。
+ *   每一家都真的換過去試排一次才列（engine/choices.js swapOutcome；11-24 起不分釘不釘住——換一家一律原位置換掉、把那天釘住）：照先後一家一家試、湊滿要畫的家數就停。
+ *   11-29 起（原話 #208「換掉的店 不會自動捕進來 但換一家的選項還是要有這間店」）：他換掉過的店（engine/choices.js heldIds；現在哪一天都沒排的）排在最前面、帶小標「之前換掉的」、
+ *   不佔 SWAP_LIST_MAX 的名額（它們另外算，不會被擠掉）；「推薦什麼」那道門（挖寶型、研究判可略過…）不擋它們，其餘的門照舊（能當那一餐或同店型、順路、那個時段有開、試排得進）。
+ *   換掉過的店後來排到別天了，就照別天已排的列（帶日期小標）。
+ * - from：別天已經排了的那幾家是 elsewhereOf 的那一筆（{ date, how, poiId }），其餘 null；tag：畫在店名後面的小標「8/15（六）已排」「8/13（四）勾了沒排進」「之前換掉的」，沒有是 null；
+ *   held：是不是換掉過的店（排在最前面的那幾家）。
+ * - will：帶日期小標的那一家選了之後它原本那天會怎樣（swapWillOf 的 text：「選了：8/12（三）那一站改成 X」「…那一站會空著」「…會少晚餐」，那天因此少了夜間站再接「，那天會少夜間站」），
+ *   沒有是 null（11-29；原話 #206）。willWarn：那一行用黃字的顏色（那天因此多出黃字等級的整天提醒；swapWillOf 的 warn，11-29 裁決 D-2）。
  * - note：候選那一餐的說明（mealNoteText），沒有是 null。
  * - empty：清單是空的時候寫哪一句——是某一餐的站寫「附近沒有能當晚餐、順路又開著的店」（餐段的換一家不分店型，不寫「同類型」）、不是哪一餐寫「附近沒有同類型…」；
  *   有候選卻全被試排濾掉時多半句（釘住的日子「（照你調過的順序，換了會害別的站排不進的不列）」、其餘「（換了會害別的站排不進的不列）」）。
@@ -102,32 +138,47 @@ export function swapListOf(state, date, stop) {
   if (!plan || !stop?.poi) return { meal: null, title: null, breakfast: false, cands: [], hint: null, empty: TEXT.noSwap };
   const meal = mealOf(plan, stop);
   const breakfast = Boolean(breakfastCardOf(plan, stop)?.own);
-  let listed; let fits;
+  let listed; let fits = null; let outcome = null;
   if (breakfast) {
     listed = breakfastSwapCandidates({ plan, day: planned.day, home: resolveHome(state.trip, date), pool: state.pool, legFn: state.legFn, rules: state.rules, settings: state.settings, country: state.country, kb: state.kb, exclude: [...breakfastExclude(state.trip, state.plans)] });
     // 早餐是他勾的站自己落在早餐時段：換了是把那天釘住、原位置換掉（11-24 甲4），每一家真的排一次才列；其餘的早餐清單 breakfastSwapCandidates 已經照那個排法試過，這裡原樣放行
     fits = breakfastSwapCheck({ trip: state.trip, date, plan, pois: state.pois, planArgs: planArgsOf(state) });
   } else {
-    // adjust：那天在場的人不想去的店型（T19）——別類進來的不列，同類照列（他勾的那一類由他）
-    const open = swapCandidates({ plan, stopId: stop.poi.id, pool: state.pool, legFn: state.legFn, date, settings: state.settings, adjust: planned.day?.adjust ?? null, day: planned.day });
+    // adjust：那天在場的人不想去的店型（T19）——別類進來的不列，同類照列（他勾的那一類由他）；ungated：他換掉過的店不過「推薦什麼」那道門也列（原話 #208）；
+    // original：這一站是從哪幾家換來的——原本就排在這個位置的店，順路、時段、餐別那幾道門也不擋，換不換得回去看下面的試排（推導自 #208）
+    const held = heldIds(state.trip);
+    const original = slotOrigins((state.trip?.days ?? []).find((d) => d?.date === date), stop.poi.id);
+    const open = swapCandidates({ plan, stopId: stop.poi.id, pool: state.pool, legFn: state.legFn, date, settings: state.settings, adjust: planned.day?.adjust ?? null, day: planned.day, ungated: held, original });
     const where = elsewhereOf(state, date);
-    const free = []; const moved = [];
-    for (const c of open) { const from = where(c.poi); if (!from) free.push(c); else if (!from.locked) moved.push({ ...c, from }); }
-    listed = [...free, ...moved];
-    // baseline＝每天畫面上的那一版：帶小標的候選，它原本那天（照畫面釘住、少掉那一家）也一起試（11-24 甲1）
-    fits = pinnedSwapCheck({ trip: state.trip, date, fromPoiId: stop.poi.id, plan, pois: state.pois, planArgs: planArgsOf(state), baseline: { days: Object.values(state.plans ?? {}) } });
+    const back = []; const free = []; const moved = [];
+    for (const c of open) {
+      const from = where(c.poi);
+      if (from) { if (!from.locked) moved.push({ ...c, from }); } else if (held.has(c.poi.id) || original.has(c.poi.id)) back.push({ ...c, held: true }); else free.push(c);
+    }
+    listed = [...back, ...free, ...moved];
+    // baseline＝每天畫面上的那一版：帶小標的候選，它原本那天（照畫面釘住、少掉那一家）也一起試（11-24 甲1），再看那個位置引擎補誰（11-29；原話 #206）
+    outcome = swapOutcome({ trip: state.trip, date, fromPoiId: stop.poi.id, plan, pois: state.pois, planArgs: planArgsOf(state), baseline: { days: Object.values(state.plans ?? {}) } });
   }
   const max = breakfast ? Infinity : SWAP_LIST_MAX;   // 早餐的清單合格的全列（11-24 傍晚主控裁決乙4）
-  const cands = [];
+  const cands = []; let counted = 0;   // counted：佔名額的家數——換掉過的店不算
   for (const c of listed) {
-    if (cands.length >= max) break;
-    if (fits(c.poi)) cands.push(c);
+    if (!c.held && counted >= max) continue;
+    // 只有帶「已排」小標的才要問補誰（「勾了沒排進」的那一天沒有位置要補；還沒排的店不動別天）
+    const o = outcome ? outcome(c.poi, { fill: Boolean(c.from) && c.from.how !== 'dropped' }) : null;
+    if (!(o ? o.ok : fits(c.poi))) continue;
+    const will = o ? swapWillOf(o, c.from) : null;
+    cands.push(will ? { ...c, will: will.text, willWarn: will.warn } : c);
+    if (!c.held) counted += 1;
   }
   const cut = listed.length > 0 && cands.length === 0;
   const name = meal ? MEAL_NAMES[meal] ?? '' : '';
   return {
     meal, title: meal ? TEXT.swapTitle(name) : null, breakfast,
-    cands: cands.map((c) => ({ poi: c.poi, detourMin: c.detourMin, open: c.open, note: mealNoteText(c.meal, c.mealNote), from: c.from ?? null, tag: c.from ? TEXT.swapElsewhere(dateLabel(c.from.date), c.from.how === 'dropped') : null })),
+    cands: cands.map((c) => ({
+      poi: c.poi, detourMin: c.detourMin, open: c.open, note: mealNoteText(c.meal, c.mealNote), from: c.from ?? null,
+      tag: c.from ? TEXT.swapElsewhere(dateLabel(c.from.date), c.from.how === 'dropped') : c.held ? TEXT.swapHeld : null,
+      held: Boolean(c.held), will: c.will ?? null, willWarn: Boolean(c.willWarn),
+    })),
     hint: cands.some((c) => c.from) ? TEXT.swapMoveHint : null,
     empty: `${meal ? TEXT.noSwapMeal(name) : TEXT.noSwap}${cut ? (plan.pinned ? TEXT.noSwapPinnedTail : TEXT.noSwapFitTail) : ''}`,
   };

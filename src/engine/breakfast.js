@@ -603,7 +603,8 @@ function putBreakfast(trip, date, toPoiId, plan, at) {
     const own = picks.findIndex((p) => p?.poiId === toPoiId);
     let next;
     if (own >= 0) next = picks.filter((_, i) => i !== mine).map((p) => (p?.poiId === toPoiId ? { ...p, breakfast: true } : p));
-    else if (mine >= 0) next = picks.map((p, i) => { if (i !== mine) return p; const { dwellMin: _dwell, ...keep } = p; return { ...keep, poiId: toPoiId, breakfast: true }; });
+    // 被換掉的那一筆是引擎補上的（picks[].refill；engine/choices.js 挪店補站）時那個記號不沿用：換進來的是他自己選的
+    else if (mine >= 0) next = picks.map((p, i) => { if (i !== mine) return p; const { dwellMin: _dwell, refill: _fill, ...keep } = p; return { ...keep, poiId: toPoiId, breakfast: true }; });
     else next = [...picks, { poiId: toPoiId, priority: 'want', breakfast: true }];
     // 一天只有一筆指定的早餐：別筆的標記拿掉（留著當一般的站）
     next = next.map((p) => (p?.breakfast === true && p.poiId !== toPoiId ? (({ breakfast: _flag, ...keep }) => keep)(p) : p));

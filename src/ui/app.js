@@ -5,7 +5,7 @@ import { loadRules } from '../rules/index.js';
 import { BUILTIN } from '../rules/builtin.js';
 import rulesJson from '../rules.json' with { type: 'json' };
 import { planTrip, breakfastLaterDays } from '../engine/trip.js';
-import { swapInPlace, swapBreakfastTrip } from '../engine/choices.js';
+import { swapInPlace, swapBreakfastTrip, swapOutcome } from '../engine/choices.js';
 import { applyInsert, unpinDay as unpinTripDay, repinTrip, INSERT_DROP } from '../engine/insert.js';
 import { setBreakfast, clearBreakfast, takeBreakfastOffer, keepBreakfasts } from '../engine/breakfast.js';
 import { makeLegFn } from '../geo/matrix.js';
@@ -262,7 +262,9 @@ export function resetTripEdits() {
  * 清單上的每一家都先試排過（ui/meals.js swapListOf），所以從清單選的一定排得進；日期下面會出現「這天照你調過的順序排」＋「讓引擎重排這天」。
  * 選的是別天已經排了的店（清單上帶小標「8/15（六）已排」的）＝把它挪過來：它原本那天的勾選拿掉（不是「不去了」，不留拒絕紀錄）。
  * 它原本那天不整天重排（11-24 傍晚主控裁決甲1；原話 #192 的類推，推導、待收口）：那家在那天的行程裡（他勾的、引擎排的）就先把那天照畫面上這一版釘住、原位置拿掉那一筆——
- * 那天其餘各站與先後不變，這天與那天以外逐站逐時刻不變；引擎不替那天補站（可能少一餐、多一句提示），要補由他按那天的「讓引擎重排這天」。
+ * 那天其餘各站與先後不變，這天與那天以外逐站逐時刻不變。空出來的那個位置由引擎補一家（11-29；原話 #206「這很嚴重要先修」——先修是原話，怎麼補是主控的推導：
+ * 當成對那一站按了換一家、引擎選第一家還沒排的；engine/choices.js swapOutcome）：補上的那一家原位置排進去、卡上多一句來由，沒有店可補就空著，復原列的括號照實講。
+ * 11-24 那一版是「引擎不替那天補站」（那天可能少一餐，要補得自己按「讓引擎重排這天」，而引擎自己不挑午晚餐、按了也補不回來），由這一條作廢。
  * 那家在那天只是「勾了沒排進」（畫面上沒有站要動）：只拿掉勾選；重排出來別天逐站相同就不釘住，不相同（少了那筆勾選，那天搜出來的不一樣）才照畫面釘住再排一次。
  * 新的那一家本來就是當天的勾選（當天勾了但排不進的）就留它自己那筆、把 A 的那筆拿掉。
  * breakfast: true＝換的是早餐那一站（清單來自 engine/breakfast.js；planner.js toggleSwap 給）：走 engine/choices.js swapBreakfastTrip——新的那家標成他指定的早餐；
@@ -286,27 +288,40 @@ export function swapStop(date, fromPoiId, toPoi, { breakfast = false } = {}) {
     const moved = where && !where.locked ? where : null;
     const dates = [date, moved?.date].filter(Boolean);
     const plan = plansBefore[date]?.plan;
-    // 換、重排，回別天跟著變了什麼（那家自己從原本那天不見了不算；ui/other-days.js）。都從動作前的旅程檔做起，第二次不疊在第一次上
+    const baseline = { days: Object.values(plansBefore) };
+    // 它原本那天空出來的位置引擎補誰（11-29；原話 #206「這很嚴重要先修」）：跟清單上那一行「選了：…」問的是同一個函式（engine/choices.js swapOutcome），先試排過才補。
+    // 不是從清單選的、試排沒過的（outcome.ok 是 false）沒有這一份：照舊不補
+    const outcome = breakfast ? null : swapOutcome({ trip: tripBefore, date, fromPoiId, plan, pois: state.pois, planArgs: planArgsOf(state), baseline })(toPoi);
+    const filled = moved && outcome?.ok ? outcome.refills.find((x) => x.date === moved.date) ?? null : null;
+    // 換、重排，回別天跟著變了什麼（那家自己從原本那天不見了、補上的那一家都不算；ui/other-days.js）。都從動作前的旅程檔做起，第二次不疊在第一次上
     const swap = (pinIdle) => {
       state.trip = breakfast ? swapBreakfastTrip({ trip: tripBefore, date, toPoi, plan })
-        : swapInPlace({ trip: tripBefore, date, fromPoiId, toPoi, plan, pois: state.pois, baseline: { days: Object.values(plansBefore) }, pinIdle });
+        : swapInPlace({ trip: tripBefore, date, fromPoiId, toPoi, plan, pois: state.pois, baseline, pinIdle, refill: outcome?.refill ?? null });
       commitTrip(dates);
-      return otherDayChanges({ before: plansBefore, after: state.plans, dates: [date], moved });
+      return otherDayChanges({ before: plansBefore, after: state.plans, dates: [date], moved: moved ? { ...moved, fillId: filled?.fill?.id ?? null } : null });
     };
     let changes = swap(false);
     if (moved?.how === 'dropped' && changes.length && !state.trip.days.find((d) => d.date === moved.date)?.pinned) changes = swap(true);
     // 復原列看重排的結果寫（11-17 畫面審查；之前不看結果一律寫「換成」；11-24 傍晚主控定的短寫法）：
     // - 選的那一家排進去了才寫「已把 A 換成 B」；它還是排不進（不是從清單選的：今天沒開、原位置待不下）就寫「已把 A 拿掉，但 B 今天排不進」。
-    // - 它原本在別天：緊接一個括號「（從 8/12（三）挪過來）」「（原本勾在 8/13（四）、那天沒排進）」，店名不寫第二次；那天因此多出的提示、排進來的站接在後面
-    //   「；8/12（三） 今天沒排晚餐」。那天變成釘住由那天日期下面那一行表示，這裡不重複講。這天與那天以外照理不會變，萬一變了照舊接「別天跟著變了：…」。
+    // - 它原本在別天：緊接一個括號「（從 8/12（三）挪過來，那天補上 X）」（沒有店可補是「…，那天那一站空著」；11-29）「（原本勾在 8/13（四）、那天沒排進）」，店名不寫第二次；
+    //   那天因此多出的提示、排進來的站接在後面「；8/12（三） 今天沒排晚餐」，那天掛在站上的黃字多了幾句也接在那一段最後「；8/12（三） 今晚沒排夜間站、多 1 句提醒」
+    //   （11-29 裁決 D-8；ui/other-days.js 的 more）。那天變成釘住由那天日期下面那一行表示，這裡不重複講。這天與那天以外照理不會變，萬一變了照舊接「別天跟著變了：…」。
+    // - 換回來、被換掉的那一家回到「今天排不進」（它當初是當天勾了沒排進、換進來的）：接「；X 排不進了」（11-29 裁決 E-3）。
     // - 當天別的勾選站因此落到排不進清單：接「擠掉了 8/13（四） 的 X」，跟二選一同一句（displacedPicks；B 自己不算在裡面）。從清單選的不會有（試排過）。
     // - 這天因此多出黃字：最後接「；這天多 N 句提醒」。
     const toName = shortName(toPoi.name_zh ?? toPoi.id);
     const placed = (state.plans[date]?.plan?.sequence ?? []).some((s) => s.poi.id === toPoi.id);
-    const lead = `${placed ? TEXT.undoSwapped(fromName, toName, dateLabel(date)) : TEXT.undoSwapUnplaced(fromName, toName, dateLabel(date))}${moved ? TEXT.swapMovedFrom(moved.how, dateLabel(moved.date)) : ''}`;
-    const squeezed = displacedPicks({ before: plansBefore, after: state.plans, dates: [date] }).filter((x) => x.poi.id !== toPoi.id);
+    // 括號裡補了誰：filled 有（它原本那天畫面上有位置要補）才講——補上的那一家的短店名，或 null（空著）
+    const fillName = filled ? (filled.fill ? shortName(filled.fill.name_zh ?? filled.fill.id) : null) : undefined;
+    const lead = `${placed ? TEXT.undoSwapped(fromName, toName, dateLabel(date)) : TEXT.undoSwapUnplaced(fromName, toName, dateLabel(date))}${moved ? TEXT.swapMovedFrom(moved.how, dateLabel(moved.date), fillName) : ''}`;
+    // 被換掉的那一家自己不算被擠掉：換回來的時候它可能回到那天的勾選、落在排不進（原本就是當天勾了沒排進的那一家；engine/choices.js chooseDay，11-29 裁決 D-6）。
+    // 它回到「今天排不進」要講（裁決 E-3）：用「不去了」讓同一天別的站掉進排不進時那半句「；X 排不進了」（ui/choices.js fellNote），不寫成「擠掉了…」——沒有誰擠它
+    const fell = displacedPicks({ before: plansBefore, after: state.plans, dates: [date] });
+    const squeezed = fell.filter((x) => x.poi.id !== toPoi.id && x.poi.id !== fromPoiId);
+    const backOut = fellNote(fell.filter((x) => x.poi.id === fromPoiId), shortName);
     const also = otherDaysText(changes, 2, moved?.date ?? null);
-    state.undo = { kind: 'swap', dates, before, text: `${lead}${squeezedNote(squeezed)}${also ? `；${also}` : ''}${moreWarnings(plansBefore, date, fromPoiId, toPoi.id, Boolean(moved || also))}` };
+    state.undo = { kind: 'swap', dates, before, text: `${lead}${backOut}${squeezedNote(squeezed)}${also ? `；${also}` : ''}${moreWarnings(plansBefore, date, fromPoiId, toPoi.id, Boolean(moved || also))}` };
   });
 }
 

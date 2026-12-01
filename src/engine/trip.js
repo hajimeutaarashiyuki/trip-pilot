@@ -7,13 +7,13 @@ import { distToSegmentM } from '../geo/corridor.js';
 import { evaluateSequence, retimeSequence } from './sequence.js';
 import { SHOPPING_CATEGORIES, researchSaysSkip, notAStop } from '../rules/_helpers.js';   // 只借購物類店型清單篩順路站，不是規則邏輯（規則在 rules/shopping-day.js）；後兩個是研究註記的讀法（engineMayInsert 用，分配器同一套）
 import { CATEGORIES, classifyCategory } from '../data/schema.js';   // 主題日的店型要對得上知識庫的店型（themeCategoryOf）
-import { proposeChoices, swappedAwayFrom, heldSwaps } from './choices.js';   // 二選一（T16）：七天排完才對每天的序列算，不進分數與時刻；choices.js 的 defer 反過來用 planTrip 試排（模組互相引用只在呼叫時用到，沒問題）
+import { proposeChoices, swappedAwayFrom, heldSwaps, engineFilledPicks } from './choices.js';   // 二選一（T16）：七天排完才對每天的序列算，不進分數與時刻；choices.js 的 defer 反過來用 planTrip 試排（模組互相引用只在呼叫時用到，沒問題）
 import { personsOf, presentOn, mergeAdjustments, personAvoids, personAvoidWarnings, cityNamesOf } from './persons.js';   // 同行者（T19）：每天在場的人、合併後的調整（取最鬆，原話 #144）、不想去的店型
 import { nightWalkCapMin, taxRefundBufferMin } from '../data/country.js';   // 國家層（T20）：離境日免稅緩衝、夜間步行風險對時窗尾端的上限（誰讀哪個鍵都記在 data/country.js）
 import { dayTripNightHints, lastTrainHints, lastTrainMisses, planMealsOf, mealAssignments, breakfastSlotOf, breakfastHints } from '../rules/_slots.js';   // 一日遊晚回城還排了市區夜間站、他勾的站趕不上末班車的提示（原話 #190；11-06）：跟 person-avoid 同一種後處理，算法在規則那邊的共用尺；planMealsOf：每天哪一站是哪一餐（原話 #195）；早餐段與「今天沒排早餐」的提示（原話 #196）
 import { breakfastChoiceOf, servesBreakfast, breakfastStop, isPlacedBreakfast, retimeWithBreakfast, tryBreakfastFirst, breakfastOptions, assignBreakfasts, breakfastOffers, breakfastFitDays, rememberedBreakfasts, blockedBreakfasts, breakfastKeepOf, BREAKFAST_POLICY } from './breakfast.js';   // 早餐（原話 #196、#197）：引擎替他挑店安插成第一站、推薦他沒去到的那家；breakfast.js 不 import 這一檔（引擎插站的門 engineMayInsert 由這裡傳進去）
 import { samePlace, placeTwins } from './swap.js';   // 同一個地點在知識庫寫成兩筆（仙台朝市／仙台朝市商店街）：判「這家當過早餐沒」要當同一家；引擎自己插站的池與走廊清單也認（placeTwins：整批的對照表）
-import { pinnedOf, pinnedEngineIds, corridorPickIds, insertDroppedEngine, planPinnedDay, pickStopOf, isLateVia, INSERT_DROP } from './insert.js';   // 釘住順序的日子（原話 #192、#194：升級成站＝安插，之後那天照他調過的順序排）：不跑搜尋，照旅程檔 days[].pinned 組序列；insert.js 不 import 這一檔
+import { pinnedOf, pinnedEngineIds, refillEngineIds, corridorPickIds, insertDroppedEngine, planPinnedDay, pickStopOf, isLateVia, INSERT_DROP } from './insert.js';   // 釘住順序的日子（原話 #192、#194：升級成站＝安插，之後那天照他調過的順序排）：不跑搜尋，照旅程檔 days[].pinned 組序列；insert.js 不 import 這一檔
 
 /**
  * 引擎插站的觸發：照他勾的排完後出現這些規則的警告才跑第二趟。
@@ -198,6 +198,10 @@ export function lastLegsOf({ zones = [], legFn = null, date = null, country = nu
  *   撞到別站被讓掉的引擎站各出一句提示（plan.warnings 的 { ruleId: 'pinned-order', hint: true }）、列在 plan.yielded。畫面每次重排完呼叫 engine/insert.js repinTrip 把那一條記回旅程檔。
  *   升級成站不動到別天（11-12 審查）：picks[].via 'corridor'（升級進來的那筆勾選）、removed[].via 'insert'（釘住的日子上不去的引擎站）與釘住的日子記著的引擎站，
  *   在別天都是「挑好引擎插站的名單之後才拿掉」（內文 lateIds）——名單的組成跟安插之前一樣，那天搜出來的行程也就不變。
+ *   挪店之後引擎補上的站（11-29；engine/choices.js swapOutcome／swapInPlace 的 refill；原話 #206）：補的那一家是一筆勾選時 picks[].refill = { from: 原本排在這個位置、被挪走的那一家, to: 它挪到哪一天 }
+ *   （新補的那筆另帶 via 'swap'——後來才加進來的勾選，別天挑好名單才拿掉）；記成引擎排的站時在 pinned.sequence[].refill（排出來的 stop 也帶 refill）。
+ *   補上去的是他那天本來就勾了、沒排進的站時那筆的 refill 多 own: true（他的勾選）；沒有 own 的是引擎替他挑的店——那一站不出二選一（下面掛 plan.choices 時扣掉；主控 11-29 裁決 D-3，推導）。
+ *   後一種在每一天都只走「挑好才拿掉」那條路，不算進「前幾天插過的」（內文 refilledEngine）——補之前它哪一天都沒排，算進去的話後面日子的名單會遞補一家。
  *   每天的 plan（釘不釘住都有）另多一樣 unplaced：排不進的勾選站（plan.dropped 的那幾家）照 picks 的先後、還沒定時刻的 stop 形狀——安插試算（insertTrial）插完之後拿它們
  *   照釘住的日子同一套再試排一次（之前因為同類上限排不進的，選了「不去」另一家同類之後會排得進來），試算才跟套完重排的一樣。沒有就是空陣列。
  */
@@ -251,7 +255,11 @@ export function planTrip({ trip, pois, rules, settings, country, kb, legFn, rest
   // 一開始就不拿的店（任何一天勾過、按過「不去了」的）要扣掉上面 (2)(3)：它們走「挑好才拿掉」那條路
   const preExcludedPicks = upgradedPicks.size || insertDrops.size ? pickedOrRemoved(trip, { skipLate: true }) : pickedOrRemovedAnywhere;
   const preExcluded = swapHeld.pre.size ? new Set([...preExcludedPicks, ...swapHeld.pre]) : preExcludedPicks;
+  // 挪店之後引擎補上、記成引擎站的那幾家（釘住的順序裡帶 refill 的；engine/choices.js，11-29）：補之前它們哪一天都沒排，所以每一天都只走「挑好才拿掉」那條路
+  // （它們已經在 pinnedEngine／lateIds 裡），不算進「前幾天插過的」——算進去的話，那天之後的日子一開始就扣掉它、名單遞補一家，行程會跟著變。
+  const refilledEngine = refillEngineIds(trip);
   const insertedSoFar = new Set();
+  const markInserted = (id) => { if (!refilledEngine.has(id)) insertedSoFar.add(id); };
   const pinnedPlaced = new Set();   // 前面釘住的日子真的排進去的引擎站：兩個釘住的日子記著同一家時只留前面那天的
   const poolById = new Map();       // 釘住的日子要把記著的引擎站對回 POI（pois 沒有就找 restPool）；用到才建
   const enginePoiOf = (id) => { if (pois[id]) return pois[id]; if (!poolById.size) for (const p of restPool) if (p?.id) poolById.set(p.id, p); return poolById.get(id) ?? null; };
@@ -337,7 +345,7 @@ export function planTrip({ trip, pois, rules, settings, country, kb, legFn, rest
     };
     // 只試排幾天（options.onlyDates）：其他日子不跑 planDay，plan 回 null；上下文與主題的傳遞照常
     if (onlyDates && !onlyDates.has(d.date)) {
-      if (pin) for (const e of pin.sequence) if (e.insertedBy === 'engine') insertedSoFar.add(e.poiId);   // 跳過沒排的釘住日：它記著的引擎站照樣算插過（跟整趟排時同一個池）
+      if (pin) for (const e of pin.sequence) if (e.insertedBy === 'engine') markInserted(e.poiId);   // 跳過沒排的釘住日：它記著的引擎站照樣算插過（跟整趟排時同一個池）
       out.push({ date: d.date, day, plan: null });
       work.push(null);
       prevTheme = themeCategory; prevType = d.dayTrip ? 'daytrip' : (d.type ?? 'normal');
@@ -415,9 +423,9 @@ export function planTrip({ trip, pois, rules, settings, country, kb, legFn, rest
       ? planPinnedDay({ pinned: pin, candidates, swapped: d.swapped, enginePoi: enginePoiOf, engineGone: (id) => gonePinned.has(id), allowEngineBreakfast: wantsBreakfast, day, home, legFn, rules, settings, country, kb, options })
       : runDay(candidates);
     if (pin) for (const s of plan.sequence) if (s.insertedBy) pinnedPlaced.add(s.poi.id);
-    for (const s of plan.sequence) if (s.insertedBy) insertedSoFar.add(s.poi.id);
+    for (const s of plan.sequence) if (s.insertedBy) markInserted(s.poi.id);
     // 釘住的日子記著的引擎站，這天之後的日子一律算插過——這天因為撞到別站暫時沒排進去的也算（釘住之前它就是這天插的，後面的日子本來就不拿它）
-    if (pin) for (const e of pin.sequence) if (e.insertedBy === 'engine') insertedSoFar.add(e.poiId);
+    if (pin) for (const e of pin.sequence) if (e.insertedBy === 'engine') markInserted(e.poiId);
     // 順延過來的站（picks[].deferredFrom）這天排不進了：整趟警告、不罰；trip.deferred 那筆不自動改（DESIGN §6.3.2 寫的 toDate 回 null／status 'dropped' 沒做，只出警告）
     for (const c of candidates) {
       if (c.deferredFrom && plan.dropped.some((x) => x.poi.id === c.poi.id)) warnings.push({ code: 'deferred-dropped', date: d.date, poiId: c.poi.id, msg: `${c.poi.name_zh ?? c.poi.id} 從 ${monthDay(c.deferredFrom)} 順延到這天，但這天排不進了` });
@@ -467,8 +475,9 @@ export function planTrip({ trip, pois, rules, settings, country, kb, legFn, rest
   // 這天換掉過的與 unplaced 的 A 也不當這天的 B——swappedAwayFrom，10-16 審查）；不進分數與時刻。
   // 同一處的另一筆一起算（withTwins；11-24 傍晚主控裁決乙6，跟引擎插站的池同一張對照表）：別天他勾的站、別天引擎已經排的站、按過「不去了」的站，另一筆都不拿來當 B
   // （這天行程裡的站的另一筆 engine/swap.js swapCandidates 本來就不列；來源是今天排不進的勾選站時由 proposeChoices 自己擋）。知識庫沒有 samePlace 時原樣
+  // 引擎挑的補站（挪店之後補上、記成勾選的那一種；engine/choices.js engineFilledPicks）不出二選一（11-29 裁決 D-3）
   const inAnySequence = new Set(sequences.flat().map((s) => s.poi.id));
-  for (const x of out) if (x.plan) x.plan = { ...x.plan, choices: proposeChoices({ plan: x.plan, date: x.date, pool: restPool, legFn, settings, exclude: withTwins(new Set([...pickedOrRemovedAnywhere, ...inAnySequence, ...visitedBefore(options.visited, x.date), ...swappedAwayFrom(trip, x.date)])) }) };
+  out.forEach((x, i) => { if (x.plan) x.plan = { ...x.plan, choices: proposeChoices({ plan: x.plan, date: x.date, pool: restPool, legFn, settings, exclude: withTwins(new Set([...pickedOrRemovedAnywhere, ...inAnySequence, ...visitedBefore(options.visited, x.date), ...swappedAwayFrom(trip, x.date)])), engineFilled: engineFilledPicks(trip.days[i]) }) }; });
   // 早餐的推薦（原話 #197「後續的其中一天在不影響原定行程的前提下 可以再推薦我一次」）：他按過「吃飯店早餐」「改天去」而記著的那家，掛在後面合格的日子的 plan.breakfastOffers，
   // 他按了才換（engine/breakfast.js takeBreakfastOffer）。已經被勾進哪一天、或已經在哪一天序列裡的不再推薦。沒有就是空陣列（國家層沒有早餐段也是）。
   const offers = remembered.length
