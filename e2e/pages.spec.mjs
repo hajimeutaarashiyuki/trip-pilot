@@ -214,6 +214,28 @@ test.describe('規劃頁看得到的東西', () => {
     for (const [date, p] of [[D3, P.shrine], [D3, P.streetC], [D1, P.onway]]) await expect(card(date, p).getByRole('link', { name: X.map, exact: true }), `${p.name_zh} 的「${X.map}」`).toBeVisible();
   });
 
+  test('站卡第一列的小標排在一起：品項小標就在店型小標旁邊，跟「店型＋早餐」那一種隔一樣近，不會一個懸在中間、一個被推到最右邊', async ({ page }) => {
+    // 原話「行程的標籤位置有點跑掉了 on鞋跟店 標籤間隔太開了 其他有兩個標籤的有些就是正常的」：
+    // 那一列是兩端對齊的排法，品項小標沒有跟店型小標包成一組時會被推到最右邊（兩個小標隔六七十 px）。這一條量的是位置，不是字。
+    await startWithPack(page);
+    const card = (date, p) => stopCard(page, date, p.name_zh);
+    /** 這張卡上兩個小標（左、右）之間隔幾 px、是不是在同一列 */
+    const gapOf = async (date, p, left, right) => {
+      const a = await card(date, p).getByText(left, { exact: true }).boundingBox();
+      const b = await card(date, p).getByText(right, { exact: true }).boundingBox();
+      expect(a && b, `${p.name_zh} 的「${left}」「${right}」兩個小標都量得到`).toBeTruthy();
+      return { gap: Math.round(b.x - (a.x + a.width)), sameRow: Math.abs(a.y - b.y) <= 4 };
+    };
+    const normal = await gapOf(D1, P.bfA, '吃的', '早餐');   // 他說正常的那一種：店型＋早餐
+    expect(normal, '第一天早餐店甲：店型與早餐小標在同一列、隔不超過 12px').toEqual({ gap: expect.any(Number), sameRow: true });
+    expect(normal.gap, '第一天早餐店甲：店型與早餐小標隔幾 px').toBeLessThanOrEqual(12);
+    for (const [date, p, cat, item] of [[D3, P.bean, '店', '咖啡豆'], [D3, P.drugA, '藥妝', '香水'], [D4, P.drugB, '藥妝', '香水']]) {
+      const got = await gapOf(date, p, cat, item);
+      expect(got.sameRow, `${p.name_zh}：店型「${cat}」與品項「${item}」在同一列`).toBe(true);
+      expect(got.gap, `${p.name_zh}：店型「${cat}」與品項「${item}」隔幾 px（要跟店型＋早餐那一種一樣近）`).toBe(normal.gap);
+    }
+  });
+
   test('整天的提醒寫在日期下面（主行程之後、站卡之前），某一站自己的提醒寫在那張卡上；「今天排不進」點開看得到是哪一家、為什麼', async ({ page }) => {
     await startWithPack(page);
     const block = dayBlock(page, D4);

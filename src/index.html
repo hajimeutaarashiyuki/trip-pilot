@@ -95,7 +95,10 @@
   .big-line { font-size: 19px; font-weight: 600; }
   .cat { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
   .cat.item { color: var(--accent); border-color: var(--accent); margin-right: 6px; }
-  .tags { display: inline-flex; align-items: center; gap: 6px; }   /* 早餐那一站：店型旁再一個「早餐」小標（原話 #196） */
+  .tags { display: inline-flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; min-width: 0; }   /* 站卡第一列兩個以上的小標包成一組靠右：店型＋早餐（原話 #196）、店型＋品項；一列放不下整顆往下折，不擠到時刻 */
+  .tags .cat { white-space: nowrap; }
+  .tags .cat.item { margin-right: 0; }   /* 品項小標在候選頁排在店名前面才要右邊距；在這一組裡是 gap 管 */
+  .card > .row > .time { flex: none; }
   .cat.meal { color: var(--accent); border-color: var(--accent); }
   .leg { margin: 6px 0 0; }
   .leg a { white-space: nowrap; display: inline-block; color: var(--accent); text-decoration: none; margin-left: 8px; padding: 4px 6px; }

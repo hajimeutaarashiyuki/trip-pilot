@@ -304,11 +304,14 @@ function stopCard(s, i, plan, d, state, actions, seenCumulative = new Set(), cho
   const fill = refillOf(d, s);
   const fillFrom = fill && state.pois[fill.from]?.name_zh ? shortName(state.pois[fill.from].name_zh) : null;
   const cat = el('span', { class: 'cat', text: CATEGORY[poi.category] ?? '' });
+  // 第一列的小標：店型，加「早餐」（這天的早餐，原話 #196）、品項（為了買某樣東西才去的店）。兩個以上就包成一組靠右、彼此緊鄰——
+  // 那一列是兩端對齊的排法，品項小標單獨放會被推到最右邊、店型小標懸在中間（他 12-01 回報：「on鞋跟店 標籤間隔太開了 其他有兩個標籤的有些就是正常的」；
+  // 品項小標 10-10 加進來時就是單獨的一樣東西，11-17 加的早餐小標才包成一組）
+  const tags = [cat, bf ? el('span', { class: 'cat meal', text: TEXT.breakfast.tag }) : null, poi.item ? el('span', { class: 'cat item', text: poi.item }) : null].filter(Boolean);
   const card = el('article', { class: `card${s.isAnchor ? ' anchor' : ''}${poi.recovery ? ' rest' : ''}` }, [
     el('div', { class: 'row' }, [
       el('span', { class: 'time', text: `${hm(s.startMin)}–${hm(s.endMin)}` }),
-      bf ? el('span', { class: 'tags' }, [cat, el('span', { class: 'cat meal', text: TEXT.breakfast.tag })]) : cat,
-      poi.item ? el('span', { class: 'cat item', text: poi.item }) : null,
+      tags.length > 1 ? el('span', { class: 'tags' }, tags) : cat,
     ]),
     el('h3', { text: poi.name_zh }),
     // 這站自己的簡介緊跟店名；「或 B」那行（帶 B 的簡介）放在它後面，兩段簡介才各自跟著各自的店名（10-27 截圖：B 的簡介夾在 A 名字與 A 簡介之間會讀錯）
