@@ -390,8 +390,9 @@ test('清空要按兩次：第一下只換成「再按一次就清空」；清�
 const noSavePicker = () => { Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true, writable: true }); };
 
 test.describe('桌機的伺服器寫不進去', () => {
-  // 伺服器回 500 時 Chrome 自己會在主控台印一筆「Failed to load resource: the server responded with a status of 500」，頁面的程式接不到、也關不掉：只放行這一筆
-  test.use({ allowedErrors: [/Failed to load resource: the server responded with a status of 500/] });
+  // 伺服器回 500 時 Chrome 自己會在主控台印一筆「Failed to load resource: the server responded with a status of 500」，頁面的程式接不到、也關不掉：只放行這一筆——
+  // 樣式寫到收需求單的那個端點（訊息後面接著「（資源 網址）」，網址帶著 ?name=<這一份的名字>），別的資源回 500 照樣算錯
+  test.use({ allowedErrors: [/Failed to load resource: the server responded with a status of 500 .*（資源 http:\/\/127\.0\.0\.1:\d+\/brief\?name=[^）]+）$/] });
 
   test('提交時桌機寫檔失敗：不會白按——講明原因、改成下載同一份 <名字>.brief.md，請他自己放進 trips', async ({ page }) => {
     const city = cityOf('故障鎮');

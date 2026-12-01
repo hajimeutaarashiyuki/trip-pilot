@@ -1,5 +1,5 @@
 // 端對端測試的設定（Playwright Test）。跑法：在這個資料夾 npx playwright test。
-// 範本出自作者本機的 e2e-kit（不在這個倉庫）；這個專案改了「需修改」那一段，另外多三樣（各自標了「Trip Pilot」）。
+// 範本出自作者本機的 e2e-kit（不在這個倉庫；做法與理由寫在那邊的說明檔，這個專案自己的寫法在 e2e/README.md）；這個專案改了「需修改」那一段，另外多三樣（各自標了「Trip Pilot」）。
 // - 伺服器：webServer 自動起一台「測試專用」的（e2e/server.mjs：先建置、產生假世界的打包檔，再用專案自己的 tools/serve-packs.mjs 起服務），跑完 Playwright 自己收掉。
 //   埠每次跟系統要一個空的：不跟桌機那一台（18810）搶、兩個對話同時跑不會撞、重開機後也不會落進 WinNAT 的排除區；要到 Chrome 不准連的埠會再要一個。
 // - 瀏覽器：預設只用這台裝好的 Chrome（channel: 'chrome'），不另外下載 Playwright 的瀏覽器。要多跑一輪 WebKit 看 WITH_WEBKIT。
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 
 // === 需修改 ===
+// 這一份是哪一天從範本複製來的：2026-11-29（之後對範本說明檔的「範本改版紀錄」，看那一天之後多了哪幾列；已經補到 2026-12-01 那一列）
 const HOST = '127.0.0.1';
 // 測試伺服器怎麼起（{port} 換成這一次的埠、{run} 換成這一輪的名字）
 const SERVER_COMMAND = 'node e2e/server.mjs --port {port} --run {run}';

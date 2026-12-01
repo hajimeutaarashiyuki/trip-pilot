@@ -5,7 +5,8 @@
 //   3. 操作之後預期的結果真的出現：spec 自己斷言。
 //   4. 主控台錯誤（console.error）與沒接住的例外（pageerror）是 0 筆：consoleErrors 這個 auto fixture 每一條測試自動查，
 //      連測試中途才開的分頁、newWatchedContext 另開的環境都算。找不到的資源（404）瀏覽器會印一筆主控台錯誤，所以也抓得到。
-// 範本出自作者本機的 e2e-kit（不在這個倉庫）；專案裡這一份是自己的副本，範本改了不會自動跟。
+//      service worker 印的 console.error、它裡面沒接住的例外也算（只有 Chrome 那一輪；Playwright 在 WebKit 看不到 service worker）。
+// 範本出自作者本機的 e2e-kit（不在這個倉庫）；專案裡這一份是自己的副本，範本改了不會自動跟（補到範本 2026-12-01 那一版）。
 // Trip Pilot 加的兩樣（都標了「Trip Pilot」）：
 //   甲、時鐘固定。App 會看「今天」是哪一天（規劃頁自動捲到當天、現場頁選哪一天），引擎排一天最多算 0.8 秒（src/engine/core.js 用 Date.now() 算）——
 //       不固定的話，測試結果會跟著哪一天跑、機器忙不忙而變。fixedClock 這個 auto fixture 每一條測試開頁之前就把時鐘釘在 now（預設是基本世界旅程的前一天早上），
@@ -14,11 +15,12 @@
 //       做法是自己換掉頁面的 Date（freezeDate），不用 Playwright 的 page.clock：11-29 兩種都試過——page.clock 的 setFixedTime 與 install 都會連計時器一起換成假的，
 //       計時器裡丟出來、沒人接的例外會被它接走改印成一筆 console.error，下面自檢的第一條（要記到一筆 pageerror）就紅了（各 1 failed／6 passed）；只換 Date 的 7 條全綠。
 //       要快轉計時器（例如等四秒自己解除的鍵）的那一支 spec 自己用：test.use({ now: null }) 再叫 page.clock.install(…)。
+//       釘的是頁面的時鐘；service worker 自己的時鐘沒有釘（它不看今天是哪一天）。
 //   乙、newWatchedContext 另開的環境也照設定擋 service worker、也釘同一個時刻（範本只帶 baseURL、語系、時區、視窗）。
 // service worker 的開關：設定檔（playwright.config.mjs）預設擋掉，所以一般的 spec 開頁不會被它接手、畫面不會自己重新整理。
-//   要放行 service worker 的測試只放 pwa*.spec.mjs（那一支自己 test.use({ serviceWorkers: 'allow' })）；別支不要開——放行之後全新的環境第一次開頁，頁面會自己重新整理一次，
-//   按到一半畫面被換掉。放行的測試開頁用 helpers.mjs 的 openControlled（等到 service worker 接手、這一份頁面是重新整理出來的、已經載入完），不要自己數 load 事件或只看 controller：
-//   11-29 實測 116 次裡 4 次整個過程只有一次 load；只看 controller 則是接手那一瞬間頁面還沒重新整理完。
+//   要放行 service worker 的測試只放 pwa*.spec.mjs（那一支自己 test.use({ serviceWorkers: 'allow' })）與 selftest.spec.mjs 的「Service Worker」那一組；別支不要開——
+//   放行之後全新的環境第一次開頁，頁面會自己重新整理一次，按到一半畫面被換掉。放行的測試開頁用 helpers.mjs 的 openControlled（等到 service worker 接手、
+//   這一份頁面是重新整理出來的、已經載入完），不要自己數 load 事件或只看 controller：11-29 實測 116 次裡 4 次整個過程只有一次 load；只看 controller 則是接手那一瞬間頁面還沒重新整理完。
 //   要改頁面的檔（做出「有新版本」）就自己起一台伺服器、改自己那一份複本（pwa.spec.mjs 的 ownServer），不要改這一輪共用的建置產物。
 import { test as base, expect } from '@playwright/test';
 
@@ -60,16 +62,47 @@ async function freezeDate(context, date) {
   for (const page of context.pages()) await page.evaluate(freezeDateInPage, ms);
 }
 
-/** 這個瀏覽器環境裡每一頁（含之後開的新頁）的 console error 與 pageerror 記進 errors */
+/** 「Failed to load resource」那一類訊息本身不帶網址：把出錯的資源網址接在後面，例外清單才放得窄（只放過某一個網址的 404） */
+function resourceOf(msg) {
+  const url = /^Failed to load resource/.test(msg.text()) ? msg.location().url : '';
+  return url ? `（資源 ${url}）` : '';
+}
+
+/**
+ * 這個瀏覽器環境裡每一頁（含之後開的新頁）的 console error 與 pageerror 記進 errors；service worker 的也記。
+ * service worker 印的東西，瀏覽器只轉給在它範圍裡的頁：頁面不在範圍裡、或都關了（推播、背景同步）就要直接聽它。
+ * 頁面在範圍裡的時候同一筆會記到兩次（頁面一次、SW 一次），不影響「要是 0 筆」。
+ */
 function watchContext(context, errors) {
   const watch = (page) => {
     page.on('console', (msg) => {
-      if (msg.type() === 'error') errors.push(`console.error（${page.url()}）：${msg.text()}`);
+      if (msg.type() === 'error') errors.push(`console.error（${page.url()}）：${msg.text()}${resourceOf(msg)}`);
     });
     page.on('pageerror', (err) => errors.push(`pageerror（${page.url()}）：${err.message}`));
   };
   for (const p of context.pages()) watch(p);
   context.on('page', watch);
+  context.on('serviceworker', (worker) => {
+    worker.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`console.error（SW ${worker.url()}）：${msg.text()}${resourceOf(msg)}`);
+    });
+    // SW 裡沒接住的例外與沒接住的 Promise，Playwright 不會轉出來：在 SW 裡掛兩個監聽把它們印成 console.error，上面那一段就記得到。
+    // 只是多聽、不攔，不改 SW 的行為。SW 一啟動就丟的那種可能趕不上；SW 已經收掉就算了。
+    worker.evaluate(() => {
+      self.addEventListener('error', (e) => { console.error(`沒接住的例外：${e.message}`); });
+      self.addEventListener('unhandledrejection', (e) => { console.error(`沒接住的 Promise：${e.reason && e.reason.message ? e.reason.message : e.reason}`); });
+    }).catch(() => {});
+  });
+}
+
+/**
+ * 例外清單要是樣式（RegExp）的陣列。直接寫 [/甲/, /乙/] 會被 Playwright 當成 [值, 選項]（它只看第二個元素是不是物件，RegExp 也是），
+ * 進來的就只剩 /甲/、第二個悄悄不見：在這裡當場擋下來、講怎麼改。
+ */
+function checkAllowedErrors(list) {
+  if (Array.isArray(list) && list.every((re) => re instanceof RegExp)) return;
+  throw new Error("allowedErrors 要是樣式（RegExp）的陣列。放兩個以上要多包一層、帶選項：test.use({ allowedErrors: [[/甲/, /乙/], { scope: 'test' }] })。"
+    + '直接寫 [/甲/, /乙/] 會被 Playwright 當成 [值, 選項]，只剩第一個。');
 }
 
 /** newWatchedContext 在每一個測試裡開的環境（TestInfo → [{ context, errors }]）：consoleErrors 收尾時一起查、一起關 */
@@ -80,6 +113,9 @@ const nowOfTest = new WeakMap();
 export const test = base.extend({
   // 例外清單，預設是空的。真的避不掉的那一筆（例如故意測斷線時瀏覽器印的網路錯誤）才在那一支 spec 開：
   //   test.use({ allowedErrors: [/net::ERR_INTERNET_DISCONNECTED/] });   // 旁邊寫為什麼避不掉
+  // 放兩個以上要多包一層、帶選項（不然 Playwright 只留第一個）：
+  //   test.use({ allowedErrors: [[/net::ERR_INTERNET_DISCONNECTED/, /另一筆/], { scope: 'test' }] });
+  // 找不到資源的那一類訊息後面接著「（資源 網址）」：樣式寫到網址，只放過那一個。
   // 不准為了讓測試過而加：加一筆就是少查一種錯。
   allowedErrors: [[], { option: true }],
 
@@ -94,6 +130,7 @@ export const test = base.extend({
   }, { auto: true }],
 
   consoleErrors: [async ({ context, allowedErrors }, use, testInfo) => {
+    checkAllowedErrors(allowedErrors);
     const errors = [];
     watchContext(context, errors);
     await use(errors);
@@ -130,6 +167,25 @@ export async function gotoOk(page, url) {
 /** 重新整理，斷言有回應而且是 2xx；回傳那個回應 */
 export async function reloadOk(page) {
   return expect2xx(await page.reload(), '重新整理');
+}
+
+/**
+ * 等這一頁的 service worker 就緒（裝好、啟用了）。就緒回 true；等了 ms 毫秒還沒有、或這一頁根本沒有 service worker，回 false。
+ * 測離線之前用它等，不直接 await navigator.serviceWorker.ready：沒註冊或裝不起來時那個 Promise 永遠不會好，
+ * 整條測試會吊到逾時、訊息看不出原因。用法：expect(await swReady(page), 'service worker 要就緒').toBe(true);
+ * Trip Pilot：App 在 service worker 接手的那一刻會自己重新整理一次——先用 helpers.mjs 的 openControlled 開頁（等那一次重新整理完），再叫這一支；
+ * 頁面正在換的那一瞬間叫它會因為頁面被換掉而丟錯。
+ */
+export function swReady(page, ms = 10_000) {
+  return page.evaluate((limit) => {
+    try {
+      if (!('serviceWorker' in navigator)) return false;
+      return Promise.race([
+        navigator.serviceWorker.ready.then(() => true, () => false),
+        new Promise((resolve) => { setTimeout(() => resolve(false), limit); }),
+      ]);
+    } catch { return false; }
+  }, ms);
 }
 
 /**

@@ -8,7 +8,7 @@
 import path from 'node:path';
 import { cp, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createPackServer } from '../tools/serve-packs.mjs';
-import { test as base, expect, reloadOk } from './fixtures.mjs';
+import { test as base, expect, reloadOk, swReady } from './fixtures.mjs';
 import { pickPort } from '../playwright.config.mjs';
 import { T, BASE, gotoTab, gotoPlan, loadPack, openControlled, packStatus, packsDir, runDir, expectDay, readDay, settled } from './helpers.mjs';
 
@@ -65,8 +65,9 @@ async function replaceFile(file, text) {
 
 test.describe('斷網', () => {
   // 斷網之後開頁，App 照例問一次同源的需求單端點在不在（HEAD ../brief），那一筆連不出去，Chrome 自己會在主控台印「Failed to load resource: net::ERR_INTERNET_DISCONNECTED」；
-  // 最後故意在斷網時按「更新」也是同一筆。這是斷網本身造成的、頁面的程式關不掉：只放行這一筆
-  test.use({ allowedErrors: [/Failed to load resource: net::ERR_INTERNET_DISCONNECTED/] });
+  // 最後故意在斷網時按「更新」也是同一筆。這是斷網本身造成的、頁面的程式關不掉：只放行這一筆——
+  // 樣式寫到這兩個網址（需求單端點、基本世界那一包）：斷網時 App 殼的其他東西（頁面、圖示、manifest）都該由 service worker 從快取給，連不出去照樣算錯
+  test.use({ allowedErrors: [/Failed to load resource: net::ERR_INTERNET_DISCONNECTED（資源 http:\/\/127\.0\.0\.1:\d+\/(brief|base\.json)）$/] });
 
   test('裝得起來：manifest 與圖示讀得到、service worker 註冊並接手；收包之後斷網重新整理仍開得起來，旅程與每一站都還在，換頁也行', async ({ page, context }) => {
     await openControlled(page);
@@ -98,7 +99,8 @@ test.describe('斷網', () => {
     await expectDay(page, D1, FIRST_DAY);
     const before = await readDay(page, D1);
 
-    // 斷網，重新整理：頁面由 service worker 從快取給，旅程從這台裝置讀
+    // 斷網，重新整理：頁面由 service worker 從快取給，旅程從這台裝置讀。斷網之前先確認 service worker 就緒（還沒把檔存好就斷網，重新整理會直接失敗）
+    expect(await swReady(page), '斷網之前 service worker 要就緒').toBe(true);
     await context.setOffline(true);
     const offline = await reloadOk(page);
     expect(offline.fromServiceWorker(), '斷網時頁面是 service worker 給的').toBe(true);

@@ -44,6 +44,8 @@ async function failsBothWays(page, url, sentence) {
  * 用 playwright.config.mjs 的 pickPort：系統剛好給到 Chrome 不准連的埠就再要一個——連那種埠是另一種錯（ERR_UNSAFE_PORT），不是「連不上」。
  */
 const deadPort = () => pickPort();
+/** 伺服器上沒有的那個打包檔（「網址上沒有那個檔」那一組用；例外清單的樣式也照它寫） */
+const MISSING_PACK = '沒有這個檔.json';
 
 test('沒填網址就按「更新」：寫「先填桌機的打包檔網址」，沒有發出請求', async ({ page }) => {
   const asked = [];
@@ -72,17 +74,19 @@ test('更新失敗——打包檔版本比 App 新：寫「打包檔版本 N 比
 });
 
 test.describe('網址上沒有那個檔', () => {
-  // 伺服器回 404 時 Chrome 自己會在主控台印一筆「Failed to load resource: the server responded with a status of 404」，頁面的程式接不到、也關不掉：只放行這一筆
-  test.use({ allowedErrors: [/Failed to load resource: the server responded with a status of 404/] });
+  // 伺服器回 404 時 Chrome 自己會在主控台印一筆「Failed to load resource: the server responded with a status of 404」，頁面的程式接不到、也關不掉：只放行這一筆——
+  // 樣式寫到那個檔的網址（訊息後面接著「（資源 網址）」，中文檔名在網址裡是編碼過的），別的資源 404 照樣算錯
+  test.use({ allowedErrors: [new RegExp(`Failed to load resource: the server responded with a status of 404 .*（資源 http://127\\.0\\.0\\.1:\\d+/${encodeURI(MISSING_PACK).replace(/\./g, '\\.')}）$`)] });
 
   test('更新失敗——網址打錯、伺服器上沒有那個檔：寫「HTTP 404」；有旅程時原本的旅程還在', async ({ page }) => {
-    await failsBothWays(page, `${origin()}/沒有這個檔.json`, '更新失敗：HTTP 404。');
+    await failsBothWays(page, `${origin()}/${MISSING_PACK}`, '更新失敗：HTTP 404。');
   });
 });
 
 test.describe('連不上', () => {
-  // 連一個沒人在聽的埠，Chrome 自己會在主控台印一筆「Failed to load resource: net::ERR_CONNECTION_REFUSED」，頁面的程式接不到、也關不掉：只放行這一筆
-  test.use({ allowedErrors: [/Failed to load resource: net::ERR_CONNECTION_REFUSED/] });
+  // 連一個沒人在聽的埠，Chrome 自己會在主控台印一筆「Failed to load resource: net::ERR_CONNECTION_REFUSED」，頁面的程式接不到、也關不掉：只放行這一筆——
+  // 樣式寫到那一包的網址（埠每次不同），別的資源連不上照樣算錯
+  test.use({ allowedErrors: [/Failed to load resource: net::ERR_CONNECTION_REFUSED（資源 http:\/\/127\.0\.0\.1:\d+\/base\.json）$/] });
 
   test('更新失敗——連不上桌機：寫白話的「連不上桌機，或這台裝置沒有網路」，不帶瀏覽器的英文；有旅程時原本的旅程還在', async ({ page }) => {
     const url = `http://127.0.0.1:${await deadPort()}/base.json`;

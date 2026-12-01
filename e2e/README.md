@@ -19,9 +19,9 @@ npx playwright test --list                  列出每一條的標題（就是流
 | 開頁的回應是 2xx | 開頁用 `gotoOk(page, url)`（或 helpers 的 `openApp`），重新整理用 `reloadOk(page)` |
 | 關鍵元素看得到 | `await expect(page.getByRole(…)).toBeVisible()`，或 `getByText` |
 | 操作之後預期的結果真的出現 | 按完再斷言結果（文字、站名的先後、時刻、狀態），不是只斷言「沒有錯」 |
-| 主控台錯誤與沒接住的例外是 0 筆 | `test`、`expect` 一律從 `./fixtures.mjs` 拿，每一條自動查（含中途才開的分頁） |
+| 主控台錯誤與沒接住的例外是 0 筆 | `test`、`expect` 一律從 `./fixtures.mjs` 拿，每一條自動查（含中途才開的分頁）。service worker 印的錯誤、它裡面沒接住的例外也算（只有 Chrome 那一輪） |
 
-不准的寫法：`waitForTimeout` 這類固定睡眠（等東西出現用斷言自己會等的 `toBeVisible`、`toHaveText`、`expect.poll`）、`test.skip`／`fixme`／`only`、截圖或畫面比對、`expect.soft`、為了過而加 `allowedErrors`。`allowedErrors` 只給測試故意製造、瀏覽器一定會印的那一筆（404、連不上、斷網、伺服器回 500），開在那一條自己的 describe，旁邊寫原因。
+不准的寫法：`waitForTimeout` 這類固定睡眠（等東西出現用斷言自己會等的 `toBeVisible`、`toHaveText`、`expect.poll`）、`test.skip`／`fixme`／`only`、截圖或畫面比對、`expect.soft`、為了過而加 `allowedErrors`。`allowedErrors` 只給測試故意製造、瀏覽器一定會印的那一筆（404、連不上、斷網、伺服器回 500），開在那一條自己的 describe，旁邊寫原因。樣式寫到出錯的那個資源的網址（找不到資源的那一類訊息後面接著「（資源 網址）」；網址帶查詢字串的話要寫到那裡），只放過那一個。放兩個以上的樣式要多包一層、帶選項：`test.use({ allowedErrors: [[/甲/, /乙/], { scope: 'test' }] })`——直接寫 `[/甲/, /乙/]` 會被 Playwright 當成 [值, 選項]，`fixtures.mjs` 會當場丟錯。
 
 元素用使用者看得到的東西找（角色、文字、欄位名）。真的沒有角色或文字可以抓才用樣式名，旁邊寫原因。
 
@@ -89,7 +89,8 @@ test('不去了：那一站從那天消失，頂端出現復原列', async ({ pa
 
 - `now`：這條測試的「現在」，寫 `'YYYY-MM-DD HH:MM'`（時區 Asia/Taipei）。預設是基本世界旅程第一天的前一天早上（今天不是旅程裡的日子：規劃頁不會自己捲、現場頁落在第一天）。整支換：`test.use({ now: '2027-03-12 10:00' })`；中途換：`setNow(page, '…')` 再 `reloadOk(page)`。
 - 釘住的只有 `Date`，計時器照常走。要快轉計時器的那一條：`test.use({ now: null })` 再用 `page.clock.install(…)`，兩個不要同時開。
-- service worker 預設擋掉。要放行的測試只放 `pwa*.spec.mjs`（`test.use({ serviceWorkers: 'allow' })`），開頁用 `openControlled`。
+- service worker 預設擋掉。要放行的測試只放 `pwa*.spec.mjs` 與 `selftest.spec.mjs` 的「Service Worker」那一組（`test.use({ serviceWorkers: 'allow' })`），開頁用 `openControlled`。
+- `swReady(page, 毫秒)`：等這一頁的 service worker 就緒，等不到回 false。測離線之前用它，不直接等 `navigator.serviceWorker.ready`（沒註冊或裝不起來時整條測試會吊到逾時）。這個 App 在 service worker 接手的那一刻會自己重新整理一次，所以先 `openControlled` 再叫它：頁面正在換的那一瞬間叫它會丟錯（範本原本的寫法在這裡 60 次紅 55 次）。
 - `newWatchedContext(browser)`：另開一個瀏覽器環境（另一台裝置、另一個人），主控台一樣會查。
 
 ## helpers.mjs 有什麼
