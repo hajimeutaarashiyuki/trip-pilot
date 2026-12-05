@@ -41,8 +41,9 @@
   p { margin: 4px 0; }
   .muted { color: var(--muted); }
   .small { font-size: 14px; }
-  /* 版本那一行跟著頁面內容排在最後（main.js 把它接在 #app 後面）：之前是 fixed 貼在分頁列上方，捲動時壓在內容上（需求單頁尾的「提交」最明顯；11-06 第二批改） */
-  .version { text-align: center; font-size: 11px; opacity: .6; margin: 20px 0 0; }
+  /* 版本那一行跟著頁面內容排在最後（main.js 把它接在 #app 後面）：之前是 fixed 貼在分頁列上方，捲動時壓在內容上（需求單頁尾的「提交」最明顯；11-06 第二批改）。
+     淡一階用混色、不用 opacity（11-29）：opacity 會讓這一行畫在固定的分頁列上面，捲到兩者疊在一起時分頁中間那一條的點擊被它接走；候選頁折起來變短之後不用捲也會疊到 */
+  .version { text-align: center; font-size: 11px; color: color-mix(in srgb, var(--muted) 60%, var(--bg)); margin: 20px 0 0; }
 
   .btn { font: inherit; font-size: 15px; line-height: 1.5; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--accent); background: transparent; color: var(--accent); }
   .btn.primary { background: var(--accent); color: var(--accent-fg); }
@@ -148,6 +149,19 @@
   .plain { list-style: none; padding: 0; margin: 4px 0 12px; }
   .plain li { padding: 6px 0; border-bottom: 1px solid var(--line); }
   .group { margin: 12px 0; }
+  /* 候選頁照店型折起來（原話 #214）：每一組一個 details。收合的那一列＝店型（幾家）＋已排幾家，整列可以按、至少 44px 高。
+     展開的記號自己畫在右邊（收合朝右、展開朝下，顏色走 --muted），不用瀏覽器內建的三角形：11-29 在 390 寬量過，內建的在左邊把標題往右擠 18px（WebKit 21px），
+     底下每一家反而比標題靠左；列高兩種引擎也不一樣（44.5／46px），自己畫的都是 44px */
+  .pool-group { border-bottom: 1px solid var(--line); }
+  .pool-group > summary { display: flex; align-items: center; min-height: 44px; padding: 6px 0; cursor: pointer; list-style: none; }
+  .pool-group > summary::-webkit-details-marker { display: none; }
+  .pool-group > summary::after { content: ''; flex: none; width: 9px; height: 9px; margin: 0 4px 0 auto; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: translateX(-3px) rotate(-45deg); }
+  .pool-group[open] > summary::after { transform: translateY(-3px) rotate(45deg); }   /* 直角轉 45 度之後整個記號偏向尖端 3px（11-29 放大四倍量畫素）：各往回挪 3px，兩個方向的記號才在同一個位置、對齊那一列的中線 */
+  .pool-group > .plain li:last-child { border-bottom: 0; }
+  /* 整段一起換行的一小塊（候選頁每一家那一列的狀態「已排 8/14（五）」「沒排進」…；11-29 主控的裁決，原話 #214「不然看起來太亂了」的推導）：
+     這一行放不下就整塊到下一行，不從中間斷；比一整行還長（同一家排了四五天）才在裡面折。跟 .nb 不同：.nb 怎樣都不折，太長的那一截會超出畫面被截掉。
+     12-02 量七天包 390 寬 162 列：改之前 18 列的狀態從中間斷（「已」留在上一行尾；WebKit 23 列），改之後 0 列，兩行高的列數與整頁的高度不變 */
+  .keep { display: inline-block; }
   .field { display: block; margin: 12px 0; }
   .field span { display: block; color: var(--muted); font-size: 14px; }
   .field input[type=number], .field input[type=time], .field input[type=url] { font: inherit; width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-elevated); color: var(--fg); }   /* url：設定頁「打包檔網址」（之前沒列到，比其他輸入框小一截） */

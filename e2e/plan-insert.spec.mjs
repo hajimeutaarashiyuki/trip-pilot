@@ -27,7 +27,7 @@
 // 斷言裡寫死的時刻、分鐘與句子是 11-29 當時引擎排出來的。引擎或規則改了這些會跟著變：先跑 node e2e/world/_dump.mjs base（或 plan-insert）看現在排成什麼樣——
 // 那是需求變了，照實改這裡並講明原因。
 import { test, expect, reloadOk } from './fixtures.mjs';
-import { startWithPack, dayBlock, stopCard, expectDay, readDay, settled, undoBar, pressUndo, openCorridor, corridorRow, pressUpgrade, insertAsk, gotoTab, T, BASE } from './helpers.mjs';
+import { startWithPack, dayBlock, stopCard, expectDay, readDay, settled, undoBar, pressUndo, openCorridor, corridorRow, pressUpgrade, insertAsk, gotoTab, poolRow, T, BASE } from './helpers.mjs';
 import * as PI from './world/plan-insert.world.mjs';
 
 const { P, D1, D2 } = BASE;
@@ -355,11 +355,10 @@ test('排不下時選「這站不去」：大倉庫插進去、寺院不去了�
   await expect(dayBlock(page, D2).getByText(/^今天排不進：/), '寺院是他選了不去的，不進「今天排不進」').toHaveCount(0);
   await expectDay(page, D1, B_D1);   // 別天不跟著變
 
-  // 候選頁：寺院不在任何一天了、大倉庫排在 3/12（復原列在下一個動作前都在，換頁回來還能按）
+  // 候選頁：寺院不在任何一天了、大倉庫排在 3/12（復原列在下一個動作前都在，換頁回來還能按）。候選頁每一組預設是收合的：poolRow 先把那一組展開
   await gotoTab(page, T.tabs.pool);
-  const poolRow = (poi) => page.getByRole('listitem').filter({ has: page.getByText(n(poi), { exact: true }) });
-  await expect(poolRow(P.temple), '候選頁的寺院').toHaveText('寺院　沒排進');
-  await expect(poolRow(P.bigB), '候選頁的大倉庫').toHaveText('大倉庫　已排 3/12（五）');
+  await expect(await poolRow(page, n(P.temple)), '候選頁的寺院').toHaveText('寺院　沒排進');
+  await expect(await poolRow(page, n(P.bigB)), '候選頁的大倉庫').toHaveText('大倉庫　已排 3/12（五）');
   await gotoTab(page, T.tabs.plan);
 
   await pressUndo(page);

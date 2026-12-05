@@ -198,6 +198,46 @@ export async function expectDay(page, date, expected) {
   await expect.poll(async () => (namesOnly ? stopNames(page, date) : readDay(page, date)), { message: `${dateLabel(date)} 畫面上的行程（${dumpHint(page)}）` }).toEqual(expected);
 }
 
+// ── 候選頁：照店型分組，每一組預設是收合的（原話 #214）──
+
+/**
+ * 候選頁某一種店型那一組（收合列「咖啡廳（8）　已排 6」＋展開後的清單）。title 是收合列上的標題（「咖啡廳（8）」）。
+ * 那一組是原生的 details：角色是 group、沒有名稱，用裡面的標題認。收合時裡面的店不在畫面上，用角色找不到——要看裡面的列先叫 openPoolGroup 或 poolRow。
+ */
+export const poolGroup = (page, title) => page.getByRole('main').getByRole('group').filter({ has: page.getByRole('heading', { level: 2, name: title, exact: true }) });
+
+/** 把一組展開（已經開著就不按），等到裡面的清單出現。what＝哪一組（失敗訊息用）。 */
+async function expandPoolGroup(group, what) {
+  const title = group.getByRole('heading', { level: 2 });
+  await expect(title, `候選頁要有${what}那一組的收合列`).toBeVisible();
+  if ((await group.getAttribute('open')) === null) await title.click();
+  await expect(group.getByRole('list'), `按開候選頁${what}那一組之後，裡面的清單`).toBeVisible();
+  return group;
+}
+
+/** 把候選頁某一種店型那一組展開（已經開著就不按）、回那一組：裡面每一家是一個 listitem。 */
+export const openPoolGroup = (page, title) => expandPoolGroup(poolGroup(page, title), `「${title}」`);
+
+/**
+ * 候選頁某一列裡狀態那一段（店名後面的「已排 3/11（四）」「沒排進」「順延中…」）。row 是 poolRow 回的那一列。
+ * 那一段沒有角色、每一列的字都不同：取列裡每一段有字的（品項小標、店名、狀態）最後一段。
+ */
+export const poolStatus = (row) => row.getByText(/\S/).last();
+
+/**
+ * 候選頁上某一家店那一列（品項小標、店名、排在哪一天／沒排進／順延中…）：先把它所在的那一組展開，再回那一列。
+ * 收合的那幾組裡的字還在頁面裡（只是不在畫面上），所以用店名找得到它在哪一組。每次回到候選頁都重新叫一次（已經開著就不會再按）。
+ * 順便確認狀態那一段真的看得到：拿到這一列的人接著用 toHaveText／toContainText 比整列的字，那兩個只比字——狀態被樣式藏起來、整列還在的時候照樣過（12-01 審查量到的）。
+ */
+export async function poolRow(page, name) {
+  const group = page.getByRole('main').getByRole('group').filter({ has: page.getByText(name, { exact: true }) });
+  await expandPoolGroup(group, `「${name}」所在的`);
+  const row = group.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) });
+  await expect(row, `候選頁「${name}」那一列`).toBeVisible();
+  await expect(poolStatus(row), `候選頁「${name}」那一列的狀態（店名後面那一段）要看得到`).toBeVisible();
+  return row;
+}
+
 // ── 等重排做完、復原列、狀態列 ──
 
 /**

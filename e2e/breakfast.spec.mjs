@@ -7,7 +7,7 @@
 // 斷言裡的時刻與「多繞幾分」是 2026-11-29（app 提交 4a0b82f）引擎排出來的；引擎或規則改了，先跑 node e2e/world/_dump.mjs base／breakfast 看現在排成什麼樣，
 // 確定是需求變了再照實改這裡，並講明改了哪一條、為什麼。
 import { test, expect, reloadOk } from './fixtures.mjs';
-import { startWithPack, gotoTab, gotoPlan, dayBlock, stopCard, pressOnStop, readDay, settled, undoBar, pressUndo, openSwap, swapOption, chooseSwap, expectDay, dateLabel, T, BASE } from './helpers.mjs';
+import { startWithPack, gotoTab, gotoPlan, dayBlock, stopCard, pressOnStop, readDay, settled, undoBar, pressUndo, openSwap, swapOption, chooseSwap, expectDay, poolRow, dateLabel, T, BASE } from './helpers.mjs';
 import * as BF from './world/breakfast.world.mjs';
 import * as HOTEL from './world/breakfast-hotel.world.mjs';
 
@@ -246,9 +246,9 @@ test.describe('早餐（基本世界）', () => {
     await expect(stopCard(page, D4, P.market.name_zh), '朝市不在 3/14 的行程裡了').toHaveCount(0);
     await expect(mealTag(dayBlock(page, D4)), '3/14 沒有早餐卡').toHaveCount(0);
 
-    // 候選頁：那一列寫實情，不寫「沒排進」
+    // 候選頁：那一列寫實情，不寫「沒排進」（候選頁每一組預設是收合的：poolRow 先把朝市那一組展開）
     await gotoTab(page, T.tabs.pool);
-    const row = page.getByRole('listitem').filter({ has: page.getByText(P.market.name_zh, { exact: true }) });
+    const row = await poolRow(page, P.market.name_zh);
     await expect(row, '候選頁朝市那一列').toContainText('3/14（日） 早餐在飯店吃，這天不去');
     await expect(row, '候選頁朝市那一列不寫「沒排進」').not.toContainText('沒排進');
 
@@ -260,7 +260,7 @@ test.describe('早餐（基本世界）', () => {
     await timeIs(page, D4, P.market, '09:10–10:10');
     await expect(mealTag(stopCard(page, D4, P.market.name_zh)), '「改回來」之後朝市又是 3/14 的早餐').toBeVisible();
     await gotoTab(page, T.tabs.pool);
-    await expect(row, '「改回來」之後候選頁朝市那一列').toContainText('已排 3/14（日）');
+    await expect(await poolRow(page, P.market.name_zh), '「改回來」之後候選頁朝市那一列').toContainText('已排 3/14（日）');
   });
 
   test('「吃飯店早餐」與「改回來」都存進這支裝置：按了「吃飯店早餐」重新整理，那天還是不排早餐、那一站不在；按了「改回來」重新整理，那一站回來、那一行不見', async ({ page }) => {
@@ -525,7 +525,7 @@ test.describe('早餐（早餐的世界）', () => {
     await expect(dayBlock(page, K4).getByText(/^6\/5 沒去的 遠處早餐店一 這天早上可以去/), '6/6 日期下面那一行推薦').toBeVisible();
 
     await gotoTab(page, T.tabs.pool);
-    const row = page.getByRole('listitem').filter({ has: page.getByText(far1.name_zh, { exact: true }) });
+    const row = await poolRow(page, far1.name_zh);
     await expect(row, '候選頁遠處早餐店一那一列').toContainText('6/5（六） 不排早餐，改天去');
     await expect(row, '候選頁遠處早餐店一那一列不寫「沒排進」').not.toContainText('沒排進');
   });

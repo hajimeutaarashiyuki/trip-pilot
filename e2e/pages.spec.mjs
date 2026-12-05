@@ -5,7 +5,7 @@
 // 店名、日期從世界檔來（e2e/world/base.world.mjs、now-limits.world.mjs、lunch-break.world.mjs；每天排成什麼樣看 node e2e/world/_dump.mjs base）。
 // 時刻這類數字是 App 現在排出來的：引擎的排法改了要跟著改，那是需求變了，照實改並講明原因。
 import { test, expect, reloadOk } from './fixtures.mjs';
-import { openApp, startWithPack, gotoTab, gotoPlan, tabBar, dayBlock, stopCard, stopNames, pressOnStop, expectDay, settled, undoBar, openDropped, setNow, T, BASE } from './helpers.mjs';
+import { openApp, startWithPack, gotoTab, gotoPlan, tabBar, dayBlock, stopCard, stopNames, pressOnStop, expectDay, settled, undoBar, openDropped, poolRow, setNow, T, BASE } from './helpers.mjs';
 import * as LIMITS from './world/now-limits.world.mjs';
 import * as LB from './world/lunch-break.world.mjs';
 
@@ -115,10 +115,10 @@ test.describe('開頭與四個分頁', () => {
     await expect(main.getByText(`${DEMO.first.leg}　${DEMO.first.closes}`, { exact: true }), '現場頁：搭車幾分走幾分、幾點關').toBeVisible();
     await expect(main.getByRole('button', { name: X.leave, exact: true }), `現場頁的「${X.leave}」`).toBeVisible();
 
-    // 候選：示範的店照店型分組、寫排在哪一天
+    // 候選：示範的店照店型分組、寫排在哪一天（每一組預設是收合的：poolRow 先把那一組展開）
     await gotoTab(page, T.tabs.pool);
     await expect(h1(page, X.poolTitle), '候選頁的標題').toBeVisible();
-    await expect(main.getByRole('listitem').filter({ has: page.getByText(DEMO.first.name, { exact: true }) }), '候選頁：示範第一站那一列').toContainText('已排 8/13（四）');
+    await expect(await poolRow(page, DEMO.first.name), '候選頁：示範第一站那一列').toContainText('已排 8/13（四）');
   });
 
   test('底部分頁：整趟／現場／候選／設定各自的標題與關鍵元素看得到，選中的那一顆有標示；重新整理停在同一頁', async ({ page }) => {
@@ -163,6 +163,22 @@ test.describe('開頭與四個分頁', () => {
     }
     // 每一頁最底下那一行版本（建置時寫進去的：時間＋內容的指紋）
     await expect(page.getByText(/^版本 \d{12}-[0-9a-f]{8}$/), '頁面最底下的版本那一行').toBeVisible();
+  });
+
+  test('頁尾的版本那一行不會擋住底部的分頁：頁面捲到它跟分頁列疊在一起的位置，分頁照樣按得到', async ({ page }) => {
+    // 11-29 候選頁折起來之後量到的：版本那一行原本畫在固定的分頁列上面，疊在一起時分頁中間那一條（16px 高）的點擊被它接走。
+    // 規劃頁很長，捲到接近頁尾就會疊在一起；候選頁變短之後，展開一組就可能不用捲也疊在一起。
+    await startWithPack(page);
+    const version = page.getByText(/^版本 \d/);
+    const link = tab(page, T.tabs.pool);
+    const centerY = async (locator) => { const box = await locator.boundingBox(); return box.y + box.height / 2; };
+    await expect(version, '頁面最底下的版本那一行').toBeVisible();
+    // 捲到版本那一行的正中間落在「候選」那顆鍵的正中間
+    const delta = (await centerY(version)) - (await centerY(link));
+    await page.evaluate((dy) => window.scrollBy(0, dy), delta);
+    await expect.poll(async () => Math.abs((await centerY(version)) - (await centerY(link))), { message: '版本那一行捲到跟分頁列疊在一起了（兩者正中間差幾 px）' }).toBeLessThan(4);
+    await gotoTab(page, T.tabs.pool);
+    await expect(h1(page, X.poolTitle), '按了「候選」真的換到候選頁').toBeVisible();
   });
 });
 

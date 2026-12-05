@@ -327,6 +327,7 @@ export const TEXT = {
   poolTitle: '候選',
   plannedOn: (label) => `已排 ${label}`,
   notPlanned: '沒排進',
+  plannedCount: (count) => `已排 ${count}`,   // 收合的那一列「古著店（8）　已排 5」：這一類排進行程的有幾家（原話 #214 的推導，主控定）
 
   // 警告（規則的 warn 已是人話；這裡只給分類標題）
   warnTitle: '注意',

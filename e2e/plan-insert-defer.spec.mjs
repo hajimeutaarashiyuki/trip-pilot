@@ -19,7 +19,7 @@
 // 斷言裡寫死的時刻與句子是 11-29 當時引擎排出來的。引擎或規則改了這些會跟著變：先跑 node e2e/world/_dump.mjs plan-insert（或 base）看現在排成什麼樣——
 // 那是需求變了，照實改這裡並講明原因。
 import { test, expect, reloadOk } from './fixtures.mjs';
-import { startWithPack, dayBlock, stopCard, expectDay, readDay, settled, undoBar, pressUndo, openDropped, gotoTab, T, BASE } from './helpers.mjs';
+import { startWithPack, dayBlock, stopCard, expectDay, readDay, settled, undoBar, pressUndo, openDropped, gotoTab, poolRow, T, BASE } from './helpers.mjs';
 import * as PI from './world/plan-insert.world.mjs';
 
 const n = (poi) => poi.name_zh;
@@ -51,8 +51,6 @@ const pinnedNote = (page, date) => dayBlock(page, date).getByText(PINNED);
 const droppedHead = (page, date) => dayBlock(page, date).getByText(DROPPED_HEAD);
 /** 復原列整條的字＝那一句＋「復原」「關閉」兩顆鍵：一次斷言那一句一字不差、兩顆鍵都在。 */
 const expectUndo = (page, sentence) => expect(undoBar(page), '復原列（那一句＋「復原」「關閉」）').toHaveText(`${sentence}${T.undo}${T.close}`);
-/** 候選頁上某一家店那一列（店名＋它排在哪一天／沒排進／順延中）。 */
-const poolRow = (page, poi) => page.getByRole('listitem').filter({ has: page.getByText(n(poi), { exact: true }) });
 /** 「今天排不進」清單上某一家店那一條。 */
 const droppedItem = (list, poi) => list.getByRole('listitem').filter({ has: list.page().getByText(n(poi), { exact: true }) });
 /** 把每一天現在的樣子讀下來（之後拿來比「別天沒有跟著變」「復原後回原樣」）。 */
@@ -143,10 +141,10 @@ test('二選一「或 B」（沒選的那家別天都排不進）：咖啡廳辛
   await expect(droppedHead(page, D4), '咖啡廳辛排進去了：3/14 沒有站排不進').toHaveCount(0);
   await expectSame(page, before.slice(0, 3));   // 別天不跟著變
 
-  // 候選頁：沒選的咖啡廳庚標順延中、選的咖啡廳辛排在 3/14
+  // 候選頁：沒選的咖啡廳庚標順延中、選的咖啡廳辛排在 3/14（候選頁每一組預設是收合的：poolRow 先把那一組展開）
   await gotoTab(page, T.tabs.pool);
-  await expect(poolRow(page, B.cafeG), '候選頁的咖啡廳庚').toHaveText('咖啡廳庚　順延中：別天排得進再排');
-  await expect(poolRow(page, B.cafeH), '候選頁的咖啡廳辛').toHaveText('咖啡廳辛　已排 3/14（日）');
+  await expect(await poolRow(page, n(B.cafeG)), '候選頁的咖啡廳庚').toHaveText('咖啡廳庚　順延中：別天排得進再排');
+  await expect(await poolRow(page, n(B.cafeH)), '候選頁的咖啡廳辛').toHaveText('咖啡廳辛　已排 3/14（日）');
 
   // 復原列在下一個動作前都在：換頁回來還能按
   await gotoTab(page, T.tabs.plan);
@@ -155,8 +153,8 @@ test('二選一「或 B」（沒選的那家別天都排不進）：咖啡廳辛
   await expect(pinnedNote(page, D4), '復原之後 3/14 不再是照調過的順序排').toHaveCount(0);
   await expect(droppedHead(page, D4), '復原之後咖啡廳辛回到「今天排不進」').toHaveText('今天排不進：1');
   await gotoTab(page, T.tabs.pool);
-  await expect(poolRow(page, B.cafeG), '復原之後候選頁的咖啡廳庚').toHaveText('咖啡廳庚　已排 3/14（日）');
-  await expect(poolRow(page, B.cafeH), '復原之後候選頁的咖啡廳辛').toHaveText('咖啡廳辛　沒排進');
+  await expect(await poolRow(page, n(B.cafeG)), '復原之後候選頁的咖啡廳庚').toHaveText('咖啡廳庚　已排 3/14（日）');
+  await expect(await poolRow(page, n(B.cafeH)), '復原之後候選頁的咖啡廳辛').toHaveText('咖啡廳辛　沒排進');
 });
 
 test('二選一「或 B」（B 是候選池裡順路的店）：卡上寫「或 晨間喫茶　多繞 5 分」；按了晨間喫茶排在咖啡廳丙的原位置、咖啡廳丙排到 3/11，別天跟著變了什麼、這天多幾句提醒都接在復原列那一句後面；按「復原」四天都回原樣', async ({ page }) => {
@@ -239,7 +237,7 @@ test('「今天排不進」的「排到別天」（別天排得進）：巷口�
   await expect(droppedHead(page, PI.D2), '5/7 的「今天排不進」不見了').toHaveCount(0);
   await expect(stopCard(page, PI.D2, n(PI.P.cafe3)).getByRole('button', { name: n(PI.P.cafe2), exact: true }), '5/7 不再拿它當「或 B」').toHaveCount(0);
   await gotoTab(page, T.tabs.pool);
-  await expect(poolRow(page, PI.P.cafe2), '候選頁的巷口咖啡').toHaveText('巷口咖啡　已排 5/6（四）');
+  await expect(await poolRow(page, n(PI.P.cafe2)), '候選頁的巷口咖啡').toHaveText('巷口咖啡　已排 5/6（四）');
   await gotoTab(page, T.tabs.plan);
 
   await pressUndo(page);
@@ -272,7 +270,7 @@ test('「今天排不進」的「排到別天」（別天都排不進）：復�
   await expectDay(page, D4, B_D4);
   const before = await snapshot(page, [D1, D2, D3, D4]);
   await gotoTab(page, T.tabs.pool);
-  await expect(poolRow(page, B.cafeH), '還沒按：候選頁的咖啡廳辛').toHaveText('咖啡廳辛　沒排進');
+  await expect(await poolRow(page, n(B.cafeH)), '還沒按：候選頁的咖啡廳辛').toHaveText('咖啡廳辛　沒排進');
   await gotoTab(page, T.tabs.plan);
 
   const list = await openDropped(page, D4);
@@ -284,13 +282,13 @@ test('「今天排不進」的「排到別天」（別天都排不進）：復�
   await expect(droppedHead(page, D4), '它還在 3/14 的「今天排不進」').toHaveText('今天排不進：1');
   await expect(droppedItem(await openDropped(page, D4), B.cafeH), '那一條還在、理由沒變').toContainText(SAME_TYPE_FULL);
   await gotoTab(page, T.tabs.pool);
-  await expect(poolRow(page, B.cafeH), '候選頁的咖啡廳辛').toHaveText('咖啡廳辛　順延中：別天排得進再排');
+  await expect(await poolRow(page, n(B.cafeH)), '候選頁的咖啡廳辛').toHaveText('咖啡廳辛　順延中：別天排得進再排');
 
   await gotoTab(page, T.tabs.plan);
   await pressUndo(page);
   await expectSame(page, before);
   await gotoTab(page, T.tabs.pool);
-  await expect(poolRow(page, B.cafeH), '復原之後候選頁的咖啡廳辛').toHaveText('咖啡廳辛　沒排進');
+  await expect(await poolRow(page, n(B.cafeH)), '復原之後候選頁的咖啡廳辛').toHaveText('咖啡廳辛　沒排進');
 });
 
 test('必去的站排不進時，「今天排不進」那一條沒有「排到別天」', async ({ page }) => {

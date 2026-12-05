@@ -1049,7 +1049,9 @@ export async function boot() {
   buildSettings();
   // 進規劃頁（開 App 落在它、或從別頁切過來）就捲到當天（原話 #175）；沒旅程時那次畫的是空白頁，旗標留到旅程載入後
   // 進需求單頁就問一次同源的提交端點還在不在（probeBriefEndpoint；不等它，結果只影響按「提交」走哪條路與入口出不出現）
-  const apply = () => { state.route = location.hash && VIEWS[location.hash] ? location.hash : '#/plan'; if (state.route === '#/plan') state.planScroll = true; if (state.route === '#/brief') void probeBriefEndpoint(); if (!flushPendingReplan()) render(); };
+  // 進候選頁就從頂端開始看（推導，主控 12-05 定；他沒講過）：換頁時瀏覽器留著原本捲到的位置，候選頁折起來之後比規劃頁短很多，會停在它的最底下、標題與前幾組在畫面外。
+  // 只管「切到候選頁」那一下：別的分頁之間照舊；在候選頁上展開、收合不經過這裡，不會被捲回去
+  const apply = () => { state.route = location.hash && VIEWS[location.hash] ? location.hash : '#/plan'; if (state.route === '#/plan') state.planScroll = true; if (state.route === '#/brief') void probeBriefEndpoint(); if (!flushPendingReplan()) render(); if (state.route === '#/pool') window.scrollTo(0, 0); };
   window.addEventListener('hashchange', apply);
   if (!state.field.date) state.field.date = todayStr();
   readPackParam();
