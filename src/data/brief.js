@@ -7,7 +7,7 @@ import { themeOptionsOf } from './country.js';   // 主題勾選框的選項讀�
 export const BRIEF_VERSION = 1;
 export const PURPOSES = ['play', 'work'];
 export const MODES = ['transit', 'car', 'moto'];
-export const THEME_DAY_CATEGORIES = ['vintage', 'record', 'cafe'];
+export const THEME_DAY_CATEGORIES = ['vintage', 'record', 'cafe', 'zakka'];   // 雜貨選物店整套照古著店、可以當主題日的類別（12-05）
 export const GO_THEMES = ['sakura', 'momiji', 'snow', 'matsuri', 'hanabi'];   // 沒國家層時主題勾選框的預設五個（日本的，kb/country/jp.json themes 同一份）；有國家層就讀 country.themes（themeOptions）
 export const STAMINAS = ['normal', 'easy', 'hard'];
 export const NIGHT_SLOTS = ['default', 'less', 'none'];
@@ -22,7 +22,7 @@ const flip = (labels) => Object.fromEntries(Object.entries(labels).map(([k, v]) 
 const ALIASES = {
   purpose: { ...flip(TEXT.brief.purposes), '公務': 'work' },
   mode: { ...flip(TEXT.brief.modes), '自駕': 'car', '開車': 'car' },
-  themeDay: { ...flip(TEXT.brief.themeCategories), '古著店': 'vintage', '唱片': 'record', '咖啡': 'cafe' },
+  themeDay: { ...flip(TEXT.brief.themeCategories), '古著店': 'vintage', '唱片': 'record', '咖啡': 'cafe', '雜貨選物店': 'zakka' },   // 選單上寫「古著」「雜貨選物」，手打全名「古著店」「雜貨選物店」也收（12-08）
   stamina: flip(TEXT.brief.staminas),
   nightSlot: { ...flip(TEXT.brief.nightSlots), '每晚': 'default' },
   goTheme: flip(TEXT.brief.themeList),

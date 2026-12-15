@@ -7,6 +7,7 @@
 //   換成另一趟旅程（旅程的 id 不同）全部收合，同一趟旅程收到新版的包照舊開著（預設，主控 11-29 的裁決 A-3）。
 //   每一家都畫在頁面裡，收合時由瀏覽器藏起來，展開不用重畫。
 //   每一家那一列的狀態整段一起換行、不從中間斷（推導，裁決 A-4；樣式 .keep 與量到的數字在 index.html）。
+// 12-05：各組的先後照打包檔裡店型第一次出現的先後，只有新加的雜貨選物店與美術館、海生館、動物園挪到它們該接的那一組後面（groupOrder；推導）。
 import { el, dateLabel } from './dom.js';
 import { TEXT, CATEGORY } from './text.js';
 import { deferredMark } from './choices.js';
@@ -47,6 +48,29 @@ export function poolOrder(list, planned) {
   return [...on, ...list.filter((p) => !first(p))];
 }
 
+/**
+ * 12-05 加的店型那一組放在誰後面（推導，主控定的）：雜貨選物店接在古著店、唱片行那兩組後面（整套照古著店的那一類放在一起），
+ * 美術館、海生館、動物園接在博物館後面（館所四類放在一起，先後照這裡）。值＝要接在哪幾組後面：取畫面上最後面的那一組；一組都沒有就留在原位。
+ */
+const GROUP_AFTER = { zakka: ['vintage', 'record'], artmuseum: ['museum'], aquarium: ['museum', 'artmuseum'], zoo: ['museum', 'artmuseum', 'aquarium'] };
+
+/**
+ * 各組的先後：照打包檔裡店型第一次出現的先後（原本的做法），只把 GROUP_AFTER 那幾類挪到它該接的那一組後面；其餘各組一組都不動。
+ * cats＝店型鍵照第一次出現的先後；回新的陣列。
+ */
+export function groupOrder(cats) {
+  let order = [...cats];
+  for (const [cat, after] of Object.entries(GROUP_AFTER)) {
+    if (!order.includes(cat)) continue;
+    const rest = order.filter((c) => c !== cat);
+    const at = Math.max(...after.map((c) => rest.indexOf(c)));
+    if (at < 0) continue;
+    rest.splice(at + 1, 0, cat);
+    order = rest;
+  }
+  return order;
+}
+
 export function renderPool({ state }) {
   // 換成另一趟旅程：展開的記號全部清掉。記的是店型，兩趟旅程常有同一種店型（吃的、咖啡廳），不清的話換過去那幾組一進來就是開著的
   const tripId = state.trip?.id ?? null;
@@ -59,7 +83,8 @@ export function renderPool({ state }) {
     groups.get(cat).push(c.poi);
   }
   const nodes = [el('h1', { text: TEXT.poolTitle })];
-  for (const [cat, list] of groups) {
+  for (const cat of groupOrder([...groups.keys()])) {
+    const list = groups.get(cat);
     const count = list.filter((p) => planned.has(p.id)).length;
     const box = el('details', { class: 'pool-group', open: openGroups.has(cat) }, [
       el('summary', {}, [

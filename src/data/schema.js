@@ -13,8 +13,8 @@ import { prepNeededOf } from './country.js';   // 要準備的恢復站型的打
 export const DERIVE = { category: categoryTable, walk: walkTable, recovery: recoveryTable, dwell: dwellTable, daylight: daylightTable };
 
 export const CATEGORIES = Object.freeze([
-  'shrine', 'temple', 'mausoleum', 'museum', 'garden', 'arcade', 'market', 'event', 'experience', 'daytrip',
-  'vintage', 'record', 'store', 'bookstore', 'drugstore', 'gift', 'department', 'electronics', 'outlet', 'street',
+  'shrine', 'temple', 'mausoleum', 'museum', 'artmuseum', 'aquarium', 'zoo', 'garden', 'arcade', 'market', 'event', 'experience', 'daytrip',   // 館所四類：博物館 museum、美術館 artmuseum、海生館 aquarium、動物園 zoo（12-05 從 museum 拆出後三類）
+  'vintage', 'record', 'zakka', 'store', 'bookstore', 'drugstore', 'gift', 'department', 'electronics', 'outlet', 'street',   // zakka＝雜貨選物店（12-05；規則整套照古著店）
   'food', 'cafe', 'bar', 'brewery', 'onsen', 'cruise', 'logistics', 'venue', 'spot', 'other',   // venue＝固定時段的會場（研討會、演唱會），10-14 T23；spot＝沒有店名只有地點的「坐下來」（海邊、公園、展望台），10-16 原話 #172
 ]);
 

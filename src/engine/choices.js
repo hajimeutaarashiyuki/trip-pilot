@@ -3,7 +3,7 @@
 // 純函式：proposeChoices 只看排好的序列、不進分數與時刻（planTrip 排完七天才掛 plan.choices）；defer 用 planTrip 試排、回新的 trip（不改傳入的）。
 import { swapCandidates, swapDetourMin, applySwap, samePlace, placeTwins } from './swap.js';
 import { openIntervals } from './time.js';
-import { SAME_TYPE_CATEGORIES } from '../rules/_helpers.js';
+import { SAME_TYPE_CATEGORIES, passByVenue, browseBackup } from '../rules/_helpers.js';   // passByVenue＝館所四類：補站不拿（只看店型，12-08）；browseBackup＝逛的店裡研究標備案的：補站與「或 B」排後面（12-08）
 import { servesMeal, mealOfStop } from '../rules/_slots.js';   // 換進來的店能不能當早餐（能的話不讓它搶走那天原本的早餐卡；swapInPlace 第 5 步）；被挪走的那一站是那天的哪一餐（補站）
 import { swapBreakfast, breakfastSwapsInPlace, breakfastOfPlan, breakfastOptions, breakfastSwapCandidates, rememberedBreakfasts, BREAKFAST_PRIORITY } from './breakfast.js';   // 早餐那一站的換一家：他勾的站當早餐時先把那天釘住再原位置換掉（swapBreakfastTrip）；補站：被挪走的是早餐時照早餐的規矩挑
 import { planTrip, resolveHome, engineMayInsert, pickedOrRemoved, visitedBefore } from './trip.js';
@@ -24,7 +24,7 @@ export function choiceEligible(p) {
 }
 
 /**
- * 序列裡會出二選一的站 A（④品項層）：他勾的（不是引擎插的）、不是 must、不是指定站、不是主行程、沒有固定時段，店型在同類上限的那三類（vintage／record／cafe）。
+ * 序列裡會出二選一的站 A（④品項層）：他勾的（不是引擎插的）、不是 must、不是指定站、不是主行程、沒有固定時段，店型在同類上限的那幾類（vintage／record／cafe／zakka；rules/_helpers.js SAME_TYPE_CATEGORIES）。
  * 他指定當早餐的那一站（stop.breakfast；engine/breakfast.js）不出：早餐卡有自己的「換一家」（只列能當早餐的店），二選一問的是「這一類今天去哪一家」，兩個放在同一張卡上會打架。
  */
 export function isChoiceStop(s) {
@@ -92,8 +92,9 @@ export function proposeChoices({ plan, date, pool = [], legFn, settings = {}, ex
       pairs.push({ slot, a: s, b: c.poi, source: 'pool', detourMin: c.detourMin });
     }
   });
-  // 配對：來源 (1) 先、再繞路少的、再序列前面的；A 配過或 B 配過就跳過
-  const rank = (p) => (p.source === 'dropped' ? 0 : 1);
+  // 配對：來源 (1) 先、再繞路少的、再序列前面的；A 配過或 B 配過就跳過。
+  // 來源 (2) 是引擎從還沒排的店裡替他挑一家當 B：逛的店裡研究標備案的排在沒標的後面（browseBackup；12-08，只分兩級），沒標的配不到才輪到它。來源 (1) 兩家都是他勾的，不看這個。
+  const rank = (p) => (p.source === 'dropped' ? 0 : browseBackup(p.b) ? 2 : 1);
   pairs.sort((x, y) => rank(x) - rank(y) || x.detourMin - y.detourMin || x.slot - y.slot);
   const aTaken = new Set(); const bTaken = new Set(); const out = [];
   for (const p of pairs) {
@@ -361,7 +362,8 @@ export function pinnedSwapCheck(args) {
  *   不套順路那道門（兩家都是他勾在那天的）。關掉＝只從哪一天都沒勾過的店裡挑。
  * - keepRevived：補的那一家不能擋掉本來排得進來的勾選站——那天有他勾了沒排進的站、少了被挪走的那一家就排得進來時，補了會害它排不進的候選跳過。
  * - engineGate：哪一天都沒勾過的候選要過引擎插站那道門（engine/trip.js engineMayInsert：挖寶型、評 ≤2 星、落選兩次、還沒解鎖、代購研究站、研究判可略過、不是一個地點的不拿）——
- *   補站是引擎替他挑的，知識庫裡本來就不主動排的店不拿（10-14 T22 的延伸）。
+ *   補站是引擎替他挑的，知識庫裡本來就不主動排的店不拿（10-14 T22 的延伸）。館所（rules/_helpers.js passByVenue：博物館、美術館、海生館、動物園，只看店型——有沒有意義、是不是六星都不拿；12-08）
+ *   也是單日引擎不自己挑的，同一道門一起擋（推導）；他那天勾了沒排進的同類站（ownFirst）不走這道門，照補。
  * 11-29 在三個打包檔上比過關掉每一樣的結果，數字在實作回報（docs\reports\agents\2026-11-29-b4）。
  * - pick：排得進的候選有好幾家時補哪一家（主控 11-29 裁決 D-5；推導）。'score'（採用）＝補上去之後那天「勉強」的分數（plan.penaltyMin：畫面上「這天有 N 分鐘的勉強」，
  *   引擎平常排一天比的就是它）最低的那一家，一樣就照清單的先後；'first'＝清單上第一家排得進的（11-29 上午那一版）；'warn'＝補上去之後那天多出的黃字句數
@@ -418,6 +420,8 @@ export function slotOrigins(tripDay, stopId) {
  * - 被挪走的是引擎排的早餐：照引擎挑早餐的規矩再挑（engine/breakfast.js breakfastOptions 的先後），記成引擎排的早餐。
  * - 被挪走的是他勾的站、而且是那天的早餐：早餐的換一家清單上的店（breakfastSwapCandidates），記成一筆勾選。
  * - 其餘：那一站的換一家清單上的店（engine/swap.js swapCandidates：是那一餐就要能當那一餐、不是哪一餐就要同店型；順路、那個時段有開）。被挪走的是他勾的站記成勾選、是引擎排的站記成引擎站。
+ *   這一批裡逛的店（古著店、唱片行、雜貨選物店）研究標備案的排在沒標的後面（rules/_helpers.js browseBackup；12-08 主控的裁決，推導）：沒標的有一家排得進就補沒標的，
+ *   都排不進才輪到標備案的。他那天勾了沒排進的那幾家（own）不看這個——那是他勾的，先後照舊。
  * - 不拿的店：任何一天勾過、按過「不去了」的、任何一天畫面上的站（含引擎排的）、這趟換掉過的店（原話 #208「換掉的店 不會自動捕進來」；剛被換掉的 fromPoiId 也算）、
  *   二選一沒選又排不進別天的、他記著要改天去的早餐、那天之前按過「我進去了」的，連同一處的另一筆；不連鎖——不去挪第三天的店。其餘照 REFILL_POLICY。
  * - 每一家真的補上去排那一天一次（跟按下去之後同一條路）才算排得進：補的那一家在原位置、原本的每一站都還在而且先後不變、沒有站多掉進排不進；被挪走的是那天的某一餐，補的那一家要算那一餐；
@@ -465,6 +469,7 @@ export function swapOutcome({ trip, date, fromPoiId, plan, pois = {}, planArgs =
       let best = null;
       for (const c of refillCandidates({ trip, y, stop, was, meal, toPoi, fromPoiId, planArgs, baseline, shared, policy, used: Object.values(refill).map((x) => x.poi.id) }).slice(0, REFILL_TRIES_MAX)) {
         if (best && best.pick.kind === 'own' && c.kind !== 'own') break;   // 他那天勾了沒排進的那幾家有排得進的，就不看引擎挑的（他勾的先）
+        if (best && c.backup && !best.backup) break;   // 逛的店裡研究標備案的排在後面（12-08）：沒標的有一家排得進，就不看標備案的（備案比較近、勉強分數比較低也一樣）
         // 引擎站補引擎站：停留不比原本那一站久（它頂的是那一格；引擎排的站不該把他後面的站往後推）。引擎排的早餐照店自己的
         const own = Number(c.poi.dwellMin);
         const pick = {
@@ -478,7 +483,7 @@ export function swapOutcome({ trip, date, fromPoiId, plan, pois = {}, planArgs =
         if (!fits) continue;
         // 比的數字小的好，一樣就照清單的先後（先試到的留著）
         const cost = how === 'score' ? p.penaltyMin : how === 'warn' ? addedWarnings(was, p, { [c.poi.id]: stop.poi.id }) : 0;
-        if (!best || cost < best.cost) best = { pick, p, cost };
+        if (!best || cost < best.cost) best = { pick, p, cost, backup: Boolean(c.backup) };
         if (!(cost > 0)) break;   // 不比的做法（cost 一律 0）拿第一家排得進的；比的做法比到 0 就不可能更好
       }
       const found = best?.pick ?? null; const after = best?.p ?? empty;
@@ -518,7 +523,7 @@ function refillCandidates({ trip, y, stop, was, meal, toPoi, fromPoiId, planArgs
   const { legFn, rules, settings = {}, country = null, kb = null } = planArgs;
   const blocked = new Set([...shared.taken, ...visitedBefore(planArgs.options?.visited, y), toPoi.id, fromPoiId, ...used]);
   const taken = (p) => blocked.has(p.id) || (shared.twins.get(p.id) ?? []).some((t) => blocked.has(t)) || samePlace(p, toPoi);
-  const mayFill = (p) => !taken(p) && (!policy.engineGate || engineMayInsert(p));
+  const mayFill = (p) => !taken(p) && (!policy.engineGate || (engineMayInsert(p) && !passByVenue(p)));
   const home = resolveHome(trip, y);
   if (stop.insertedBy === 'engine' && stop.priority === BREAKFAST_PRIORITY) {
     return breakfastOptions({ sequence: was.sequence.filter((s) => s !== stop), complete: was.complete !== false, pool: shared.pool, day: ctx, home, legFn, rules, settings, country, kb, mayInsert: policy.engineGate ? engineMayInsert : () => true, excluded: taken })
@@ -527,8 +532,11 @@ function refillCandidates({ trip, y, stop, was, meal, toPoi, fromPoiId, planArgs
   if (!stop.insertedBy && meal === 'breakfast') {
     return breakfastSwapCandidates({ plan: was, day: ctx, home, pool: shared.pool, legFn, rules, settings, country, kb, exclude: [...blocked] }).filter((c) => mayFill(c.poi)).map((c) => ({ poi: c.poi, kind: 'pick' }));
   }
-  const others = swapCandidates({ plan: was, stopId: stop.poi.id, pool: shared.pool, legFn, date: y, settings, adjust: ctx.adjust ?? null, day: ctx })
-    .filter((c) => mayFill(c.poi)).map((c) => ({ poi: c.poi, kind: stop.insertedBy ? 'engine' : 'pick' }));
+  // 引擎挑的這一批：換一家清單的先後（多繞少的在前）之外，逛的店裡研究標備案的排到沒標的後面（browseBackup；12-08，只分兩級、同一級先後照舊）——
+  // 試排的名額（REFILL_TRIES_MAX）先給沒標的，沒標的有一家排得進就不看標備案的（swapOutcome 的迴圈）；只剩標備案的照補。換一家清單本身的先後不動（那是列給他選的）。
+  const listed = swapCandidates({ plan: was, stopId: stop.poi.id, pool: shared.pool, legFn, date: y, settings, adjust: ctx.adjust ?? null, day: ctx })
+    .filter((c) => mayFill(c.poi)).map((c) => ({ poi: c.poi, kind: stop.insertedBy ? 'engine' : 'pick', backup: browseBackup(c.poi) }));
+  const others = [...listed.filter((c) => !c.backup), ...listed.filter((c) => c.backup)];
   if (stop.insertedBy || !policy.ownFirst) return others;
   // 他那天勾了沒排進的同類站先補（不套順路那道門；照多繞少的在前）
   const at = was.sequence.indexOf(stop);

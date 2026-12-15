@@ -20,7 +20,7 @@ import { haversineM } from '../src/geo/matrix.js';
 import { zoneOfPoi } from '../src/geo/zones.js';
 import { loadCity, inBbox } from './lib/city.mjs';
 
-const UA = 'trip-pilot/0.0 (personal trip planner; contact: see repo)';
+const UA = 'personal-trip-planner/0.0 (personal use)';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // 這些店型不是地點（交通、實用資訊），不查；kb-check 算覆蓋率時也跳過

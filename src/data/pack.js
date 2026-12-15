@@ -9,10 +9,13 @@ export const PACK_FORMAT = 'trip-pilot-pack';
  * - 2（2026-11-17）：11-06 第二批起的包帶版本 1 的 App 看不懂的東西——國家層 mealSlots 多了 breakfast（舊版 App 會把這一段當成一餐、畫面露出「今天沒排breakfast」並每天扣分；
  *   11-12 審查實測）、zones.json 連結的末班 last 可以寫 { weekday, saturday, holiday }（舊版當成沒資料）、站多了 meals／closedDates／samePlace／closeRisk。
  *   舊版 App 本來就有下面那道門，所以把新包標成 2，舊版就會拒收、叫他先更新 App，不會靜靜排出錯的行程。
- * 新版 App 照樣讀版本 1 的舊包（沒有那些欄位＝沒有早餐段、末班照單一時刻、能當哪一餐照店型推導，行為跟之前一樣）。沒寫版本的（手組的測試包）當舊的收。
+ * - 3（2026-12-08）：12-05 起打包工具會寫出版本 2 的 App 不認得的店型鍵——雜貨選物店 zakka、美術館 artmuseum、海生館 aquarium、動物園 zoo（店型是打包時認好、寫成鍵帶進包裡的）。
+ *   舊版讀到不認得的鍵會當成「店型看不出來」、落到「其他」：雜貨選物店沒有一天 2 家的上限、不算逛店連跑，館所照一般的站被引擎拿去填空檔、當順路站插，
+ *   停留與腳的負荷也照「其他」的預設——同一份資料排出不一樣的行程，而且沒有任何提示。新包標成 3，版本 2 的 App 就拒收、叫他先更新 App（主控 12-08 的裁決）。
+ * 新版 App 照樣讀版本 1、2 的舊包（沒有那些欄位＝沒有早餐段、末班照單一時刻、能當哪一餐照店型推導；沒有那幾個店型鍵＝行為跟之前一樣）。沒寫版本的（手組的測試包）當舊的收。
  * 之後打包檔再多出「舊版 App 讀了會排錯」的東西才加一；只是多一個舊版會忽略的欄位不用動。
  */
-export const PACK_VERSION = 2;
+export const PACK_VERSION = 3;
 
 /** buildPack({ city, country, zones, pois, walk, trip, rulesJson, generatedAt }) → 打包物件（可直接 JSON.stringify）。 */
 export function buildPack({ city, country, zones = {}, pois = [], walk = {}, trip, rulesJson = null, generatedAt = new Date().toISOString(), profileRev = null }) {

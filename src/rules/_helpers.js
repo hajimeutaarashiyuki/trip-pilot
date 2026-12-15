@@ -1,14 +1,43 @@
 // 規則共用的小工具。規則檔只能 import 這裡、_slots.js（餐段、夜間時段、一日遊回程、末班車的共用尺；11-06 加）與 engine/time.js，不能互相 import。
 import { hmToMin } from '../engine/time.js';
 
-/** 會計入「逛店連跑」的店型（站著逛的店；代購型藥妝與伴手禮不算，#117、§2.4 細則）。 */
-export const SHOP_CATEGORIES = Object.freeze(['vintage', 'record', 'store', 'bookstore']);
+/** 會計入「逛店連跑」的店型（站著逛的店；代購型藥妝與伴手禮不算，#117、§2.4 細則）。雜貨選物店整套照古著店（12-05）。 */
+export const SHOP_CATEGORIES = Object.freeze(['vintage', 'record', 'zakka', 'store', 'bookstore']);
 
-/** 非主題日每天上限的三類（原話 #123、#143）。 */
-export const SAME_TYPE_CATEGORIES = Object.freeze(['vintage', 'record', 'cafe']);
+/** 非主題日每天上限的幾類（古著店、唱片行、咖啡廳：原話 #123、#143；雜貨選物店整套照古著店，12-05）。 */
+export const SAME_TYPE_CATEGORIES = Object.freeze(['vintage', 'record', 'cafe', 'zakka']);
 
-/** 那三類的人話名字（same-type-day、item-gap 的 warn 用；警告是畫面文字，不得露出店型鍵）。 */
-export const SAME_TYPE_NAMES = Object.freeze({ vintage: '古著店', record: '唱片行', cafe: '咖啡廳' });
+/** 那幾類的人話名字（same-type-day、item-gap 的 warn 用；警告是畫面文字，不得露出店型鍵）。 */
+export const SAME_TYPE_NAMES = Object.freeze({ vintage: '古著店', record: '唱片行', cafe: '咖啡廳', zakka: '雜貨選物店' });
+
+/**
+ * 逛的店：同類上限那幾類扣掉咖啡廳——古著店、唱片行、雜貨選物店（12-08）。只給下面的 browseBackup 用。
+ * 跟「逛店連跑」的 SHOP_CATEGORIES 不是同一組（那一組多了一般的店、書店、沒有咖啡廳）：範圍照主控 12-08 的裁決只取這三類。
+ */
+export const BROWSE_SHOP_CATEGORIES = Object.freeze(SAME_TYPE_CATEGORIES.filter((c) => c !== 'cafe'));
+
+/** 館所四類：博物館、美術館、海生館、動物園（12-05）。 */
+export const PASS_BY_CATEGORIES = Object.freeze(['museum', 'artmuseum', 'aquarium', 'zoo']);
+
+/**
+ * 「順路看」的館所（12-05）：館所四類裡沒有標意義的（知識庫的 significance 與 significanceSource 兩個都有才算有意義）、他也沒評六星的。
+ * 六星是他的話「下次必須再次造訪」（原話 #39），不能被這一條擋掉（推導）。
+ * 12-08 起只有多日分配器讀這一個（engine/allocate.js poolGatesOf：不放進候選池）。過了這一道的兩種：六星的照第③層分；有標意義的 12-15 起自成「館所」那一層、
+ * 別的都分完了才分（engine/allocate.js levelOf）。單日引擎那三處（填空檔、順路站、挪店之後補站）
+ * 改讀下面只看店型的 passByVenue——有沒有意義、是不是六星都不拿。走廊清單照列，按「升級成站」、他自己勾的、需求單點名的、旅程檔已經寫的照一般的站排。
+ */
+export function passByOnly(p) {
+  return PASS_BY_CATEGORIES.includes(p?.category) && !(p.significance && p.significanceSource) && p.my?.rating !== 6;
+}
+
+/**
+ * 館所四類（只看店型，不看有沒有意義、也不看星等；12-08 主控的裁決，推導）：單日引擎自己挑店的三處一律不拿——填空檔、順路站（engine/trip.js 的 fillCandidates、onTheWayCandidates）、
+ * 挪店之後補站（engine/choices.js refillCandidates）。館所是專程去、停留完整的站，不是拿來塞空檔或路過插一下的：有意義的海生館被壓成 126 分、動物園只待 45 分插在主行程前面
+ * （12-05 審查在假世界量到的）就是這樣來的。六星的由多日分配器照第③層分進某一天、有標意義的在「館所」那一層最後才分（12-15；上面的 passByOnly 是它讀的），排進去的停留完整。
+ */
+export function passByVenue(p) {
+  return PASS_BY_CATEGORIES.includes(p?.category);
+}
 
 /**
  * 「為了買而去」的購物類店型（DESIGN §1.5「逛的：百貨、商店街、藥妝掃貨」；電器量販由原話 #55「相機這種比較專門的東西算是在購物日吧」；outlet 由 profile §5.11）：
@@ -88,6 +117,16 @@ export function researchNameHints(p) {
 export function researchRank(p) {
   const rank = p?.researchRank !== undefined ? p.researchRank : researchNameHints(p).rank;
   return rank === 'first' ? 0 : rank === 'backup' ? 2 : 1;
+}
+
+/**
+ * 逛的店（古著店、唱片行、雜貨選物店）裡研究標備案的（12-08 主控的裁決；推導）：引擎自己替他挑店時排在後面——只分兩級（是這個、不是這個），標首選的不往前提；
+ * 只管先後、不是門（只有它一家候選時照拿）。讀它的地方：順路站與填空檔的候選（engine/trip.js）、挪店之後補站與二選一從還沒排的店裡挑的「或 B」（engine/choices.js）、
+ * 多日分配同一層的先後（engine/allocate.js，星等之後、遠近之前）、單日搜尋裡價值一樣的候選的先後（engine/core.js）。
+ * 吃喝類與咖啡廳不在這裡：它們標備案各有既有的讀法（多日分配不主動分、早餐排最後、換一家清單繞路一樣時的先後），照舊。一般的店、書店也不在。
+ */
+export function browseBackup(p) {
+  return BROWSE_SHOP_CATEGORIES.includes(p?.category) && researchRank(p) === 2;
 }
 
 /**

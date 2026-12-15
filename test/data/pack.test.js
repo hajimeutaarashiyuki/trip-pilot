@@ -46,24 +46,27 @@ test('不是打包檔、版本太新、缺旅程都明確丟錯', () => {
   assert.throws(() => buildPack({ city, trip: {}, pois }), /trip\.id/);
 });
 
-test('打包檔的版本（11-17 升到 2）：新打的包標 2；版本 1（10-27 以前的舊包）與沒寫版本的照樣讀得進；版本 2 讀得進；版本 3 丟「打包檔版本 3 比 App 新，先更新 App」', async () => {
-  // 為什麼升：11-06 第二批起的包帶舊版 App 看不懂的東西（國家層的早餐段、分日別的末班、meals…），舊版讀到會露出「今天沒排breakfast」並每天扣分（11-12 審查實測）。
-  // 舊版 App 的 readPack 就是下面這道門、PACK_VERSION 是 1：新包標成 2，它就拒收、叫他先更新 App
-  assert.equal(PACK_VERSION, 2);
-  const fresh = buildPack({ city, trip, pois, generatedAt: '2026-11-17T00:00:00Z' });
-  assert.equal(fresh.meta.version, 2, '新打的包標成版本 2');
+test('打包檔的版本（11-17 升到 2、12-08 升到 3）：新打的包標 3；版本 1（10-27 以前的舊包）、版本 2（12-05 以前的包）與沒寫版本的照樣讀得進；版本 3 讀得進；版本 4 丟「打包檔版本 4 比 App 新，先更新 App」', async () => {
+  // 為什麼升到 2（11-17）：11-06 第二批起的包帶舊版 App 看不懂的東西（國家層的早餐段、分日別的末班、meals…），舊版讀到會露出「今天沒排breakfast」並每天扣分（11-12 審查實測）。
+  // 為什麼升到 3（12-08）：12-05 起的包會帶舊版 App 不認得的店型鍵——雜貨選物店 zakka、美術館 artmuseum、海生館 aquarium、動物園 zoo。舊版讀到這幾個鍵會當成「店型看不出來」、
+  // 落到「其他」：雜貨選物店沒有一天 2 家的上限、不算逛店連跑，館所照一般的站被拿去填空檔、當順路站插——靜靜排出不一樣的行程。
+  // 舊版 App 的 readPack 就是下面這道門、PACK_VERSION 是 2：新包標成 3，它就拒收、叫他先更新 App
+  assert.equal(PACK_VERSION, 3);
+  const fresh = buildPack({ city, trip, pois, generatedAt: '2026-12-08T00:00:00Z' });
+  assert.equal(fresh.meta.version, 3, '新打的包標成版本 3');
   const as = (version) => ({ ...fresh, meta: { ...fresh.meta, version } });
-  for (const v of [1, 2]) {
+  for (const v of [1, 2, 3]) {
     const r = readPack(JSON.stringify(as(v)));
     assert.equal(r.pack.meta.version, v);
     assert.equal(r.pois.length, 2, `版本 ${v} 讀得進`);
   }
   const { version: _gone, ...noVersion } = fresh.meta;
   assert.equal(readPack({ ...fresh, meta: noVersion }).pois.length, 2, '沒寫版本的（手組的包）當舊的收');
-  assert.throws(() => readPack(JSON.stringify(as(3))), { message: '打包檔版本 3 比 App 新，先更新 App' });
-  // 舊版 App（PACK_VERSION 還是 1 的那一版）遇到新包走的是同一道門：同一句話、數字是 2
-  const oldAppGate = (pack) => { if (pack.meta.version > 1) throw new Error(`打包檔版本 ${pack.meta.version} 比 App 新，先更新 App`); };
-  assert.throws(() => oldAppGate(fresh), { message: '打包檔版本 2 比 App 新，先更新 App' });
+  assert.throws(() => readPack(JSON.stringify(as(4))), { message: '打包檔版本 4 比 App 新，先更新 App' });
+  // 舊版 App（PACK_VERSION 還是 2 的那一版）遇到新包走的是同一道門：同一句話、數字是 3；版本 2、1 的包它照收
+  const oldAppGate = (pack) => { if (pack.meta.version > 2) throw new Error(`打包檔版本 ${pack.meta.version} 比 App 新，先更新 App`); };
+  assert.throws(() => oldAppGate(fresh), { message: '打包檔版本 3 比 App 新，先更新 App' });
+  assert.doesNotThrow(() => oldAppGate(as(2)));
   assert.doesNotThrow(() => oldAppGate(as(1)));
   // 真的舊包（私人倉庫 packs/ 的 10-27 三包，版本 1；沒有、或之後重打過就跳過）：新版照樣讀得進，沒有早餐段
   for (const name of ['pack.json', '2026-08-sendai-business.json', '2026-08-sendai-trial.json']) {

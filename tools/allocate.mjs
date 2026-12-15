@@ -1,6 +1,7 @@
 // 多日分配器（計畫 2 T17）：把一個打包檔丟給 src/engine/allocate.js，候選池分到各天，印分配結果與分配後的 plan-report。
 // 用法：node tools/allocate.mjs <packs/xxx.json> [--brief <需求單.json>] [--trips <資料夾>] [--apply]
-//   預設 dry-run：只印，不寫任何檔。
+//   預設 dry-run：只印，不寫任何檔。印的分配結果裡有一段「原本勾了、這次沒排」（12-08）：旅程檔原本勾著（不是骨架）、這次沒排進任何一天的站，逐筆講哪一天勾的、為什麼——
+//     --apply 會把骨架以外的勾選整批換成這次分的，先看這一段再決定要不要寫回。
 //   --apply：把分配出來的 picks 寫回 trips/ 裡 id 對得上的旅程檔（先找 <trip.id>.json，沒有就掃資料夾裡的 *.json 讀 id 比對——試走、公務兩個檔的檔名跟 id 不同）。
 //     以旅程檔現況為準：骨架的 pick（主行程、指定站、帶固定時段的）照檔案裡的原樣留著（他打包後手改的停留、固定時段不被打包檔裡的複本蓋掉），其餘換成分配出來的；
 //     只改每一天 "picks": [...] 那一段文字、其他 byte 不動（他手寫的排版留著：一行一個 pick 的照一行一個、展開的照展開）；寫之前先備份成 <檔名>.before-allocate.json（已有就另存帶時戳的）。
@@ -63,7 +64,7 @@ const cat = (c) => CATEGORY[c] ?? c ?? '？';
 export function formatAllocation({ pack, result }) {
   const r = result.report;
   const lines = [];
-  lines.push(`# 分配 ${pack.trip.name ?? pack.trip.id}（${pack.city?.name_zh ?? pack.city?.id}）：打包 ${r.pool.packed} 站、過門 ${r.pool.eligible} 家（② ${r.pool.byLevel[2] ?? 0}、③ ${r.pool.byLevel[3] ?? 0}、④ ${r.pool.byLevel[4] ?? 0}、其餘 ${r.pool.byLevel.rest ?? 0}）、骨架 ${r.pool.skeleton} 站${r.verified ? '' : '　（沒跑單日引擎驗證）'}`);
+  lines.push(`# 分配 ${pack.trip.name ?? pack.trip.id}（${pack.city?.name_zh ?? pack.city?.id}）：打包 ${r.pool.packed} 站、過門 ${r.pool.eligible} 家（② ${r.pool.byLevel[2] ?? 0}、③ ${r.pool.byLevel[3] ?? 0}、④ ${r.pool.byLevel[4] ?? 0}、其餘 ${r.pool.byLevel.rest ?? 0}、${LEVEL_NAMES.venue} ${r.pool.byLevel.venue ?? 0}）、骨架 ${r.pool.skeleton} 站${r.verified ? '' : '　（沒跑單日引擎驗證）'}`);
   for (const d of r.days) {
     lines.push('');
     const zones = d.regionZones.map((z) => zoneName(pack, z)).join('、') || '—';
@@ -72,7 +73,8 @@ export function formatAllocation({ pack, result }) {
     const free = d.free.length === 1 && d.free[0][0] === d.window.startMin && d.free[0][1] >= d.window.endMin ? '' : `　固定時段以外的空檔 ${d.free.map(([a, b]) => `${minToHm(a)}–${minToHm(b)}`).join('、') || '—'}`;
     lines.push(`## ${d.date}（${d.type}${d.dayTrip ? '，一日遊' : ''}）主行程：${d.anchorName ?? '—'}　時窗 ${minToHm(d.window.startMin)}–${minToHm(d.window.endMin)}${free}　目標 ${d.target}／上限 ${d.max}　當日區域：${zones}${night}`);
     const c = d.counts;
-    lines.push(`${c.total} 站：骨架 ${c.skeleton}、② ${c[2] ?? 0}、③ ${c[3] ?? 0}、④ ${c[4] ?? 0}、其餘 ${c.rest ?? 0}`);
+    // 館所＝有標意義的館所那一層（12-15）：別的都分完了才分，所以排在最後
+    lines.push(`${c.total} 站：骨架 ${c.skeleton}、② ${c[2] ?? 0}、③ ${c[3] ?? 0}、④ ${c[4] ?? 0}、其餘 ${c.rest ?? 0}、${LEVEL_NAMES.venue} ${c.venue ?? 0}`);
     for (const p of d.picks) {
       const tail = [p.slot ? { breakfast: '早餐', lunch: '午餐', dinner: '晚餐', night: '夜間站' }[p.slot] : null, p.errand ? '順路購買' : null, p.fixedWindow ? '固定時段' : null, p.why, p.movedFrom ? `從 ${p.movedFrom} 搬來` : null].filter(Boolean).join('，');
       lines.push(`- ${LEVEL_NAMES[p.level] ?? p.level}　${p.name}　[${cat(p.category)}]　${PRIORITY[p.priority] ?? p.priority}${p.travelMin != null ? `　← 離主行程 ${p.travelMin} 分` : ''}${tail ? `　（${tail}）` : ''}`);
@@ -90,6 +92,11 @@ export function formatAllocation({ pack, result }) {
   for (const [reason, list] of [...groups.entries()].sort((a, b) => b[1].length - a[1].length)) lines.push(`- ${reason}（${list.length}）：${list.map((u) => `${u.name}${u.level === 'rest' ? '' : `［${LEVEL_NAMES[u.level]}］`}`).join('、')}`);
   if (r.overlap) lines.push(`重疊率：換掉前的 picks ${r.overlap.original} 家，分配器也選到 ${r.overlap.matched} 家（${Math.round(r.overlap.rate * 100)}%），分到同一天 ${r.overlap.sameDay} 家`);
   else lines.push('重疊率：打包檔只有骨架，沒有換掉前的 picks 可比');
+  // 原本勾了、這次沒排（12-08）：寫回之後這幾站就不在勾選裡了，逐筆講哪一天勾的、為什麼沒排
+  if (r.pickedNotPlaced?.length) {
+    lines.push(`原本勾了、這次沒排 ${r.pickedNotPlaced.length} 站（旅程檔裡原本勾在某一天、這次沒排進任何一天；加 --apply 寫回之後就不在勾選裡了，要去的話寫進需求單點名、或寫回之後自己再勾）：`);
+    for (const x of r.pickedNotPlaced) lines.push(`- ${x.date} 勾的 ${x.name}：${x.reason}`);
+  }
   if (r.briefUnmatched.length) lines.push(`需求單對不上候選池：${r.briefUnmatched.map((b) => `「${b.text}」（${b.reason}）`).join('；')}`);
   if (r.verified) {
     const byDate = new Map();

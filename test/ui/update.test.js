@@ -2,7 +2,7 @@
 // 連不上（fetch 自己丟錯：桌機沒開、不在同一個網路、這台裝置沒有網路；或回應傳到一半斷線、讀本文時丟錯）用白話講，不帶瀏覽器的英文（之前是「更新失敗：Failed to fetch。…」）；
 // 回來的不是 JSON（網址打成網頁）也用白話講「不是打包檔，檢查網址」，不帶解析錯誤的英文；
 // 其他的錯照舊帶原文（HTTP 狀態碼、這不是 Trip Pilot 的打包檔、打包檔比 App 新…），句尾只講「原本的旅程還在」——之前一律接「沒網路的話，…」，版本不合時讀起來不通。
-// 打包檔比 App 新（data/pack.js PACK_VERSION 11-17 升到 2）：不收、原本的旅程與本機改動都還在。
+// 打包檔比 App 新（data/pack.js PACK_VERSION 11-17 升到 2、12-08 升到 3；下面不寫死數字）：不收、原本的旅程與本機改動都還在。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installDom } from './_dom.js';

@@ -386,7 +386,8 @@ test('themeCategoryOf／planTrip：主題日的店型要對得上知識庫的店
   assert.equal(themeCategoryOf({ date: '2026-08-17' }), null);
   const warnings = [];
   assert.equal(themeCategoryOf({ date: '2026-08-17', anchor: { theme: '鄉間探索' } }, warnings), null);
-  assert.deepEqual(warnings, [{ code: 'theme-unknown', date: '2026-08-17', msg: '2026-08-17 的主題「鄉間探索」看不出是哪一類店（寫古著、唱片行、咖啡廳這種類別），那天當普通日排' }]);
+  // 12-05：可以當主題日的類別多了雜貨選物店（整套照古著店），這一句列的類別跟著多一個；12-08：照需求單選單上的字寫「雜貨選物」（比照古著店寫「古著」）
+  assert.deepEqual(warnings, [{ code: 'theme-unknown', date: '2026-08-17', msg: '2026-08-17 的主題「鄉間探索」看不出是哪一類店（寫古著、唱片行、咖啡廳、雜貨選物這種類別），那天當普通日排' }]);
   assert.doesNotThrow(() => themeCategoryOf({ date: '2026-08-17', anchor: { theme: '鄉間探索' } }), '不給 warnings 也不丟錯');
   // planTrip：示範旅程 8/17 的 theme 寫成中文「古著」→ 仍是古著主題日（古著 ≥3 家、沒有整趟警告）
   const zh = demoTrip(); zh.days[1].anchor.theme = '古著';

@@ -123,3 +123,26 @@ test('renderPool：展開了哪幾組跟著那一趟旅程（預設，主控 11-
   assert.deepEqual(drawPool(other).map((g) => g.open), [false, false, false], '換成另一趟旅程：全部收合');
   assert.deepEqual(drawPool(first).map((g) => g.open), [false, false, false], '再換回原本那一趟：也是收合的（換旅程那一下就清掉了）');
 });
+
+// 2026-12-05 加的店型（雜貨選物店、美術館、海生館、動物園）各成一組。店型的先後照舊是打包檔裡第一次出現的先後，只多兩條（主控的推導）：
+// 雜貨選物店那一組緊接在古著店／唱片行那幾組的後面；美術館、海生館、動物園緊接在博物館那一組的後面（四類放在一起）。原本就有的店型一組都不挪。
+const titlesOf = (cats) => drawPool({ trip: { id: `order-${cats.join('-')}`, days: [] }, pool: cats.map((category, i) => ({ poi: shop(`p${i}`, category) })), plans: {} }).map((g) => g.title);
+
+test('renderPool：新的店型各成一組、用中文名；雜貨選物店緊接在古著店／唱片行後面，美術館、海生館、動物園緊接在博物館後面——不管它們在打包檔裡寫在哪；原本的店型照打包檔的先後、一組都不挪', () => {
+  // 打包檔的先後：動物園、吃的、古著店、咖啡廳、唱片行、博物館、雜貨選物店、庭園、海生館、美術館（新的四類故意散在各處）
+  assert.deepEqual(titlesOf(['zoo', 'food', 'vintage', 'cafe', 'record', 'museum', 'zakka', 'garden', 'aquarium', 'artmuseum']),
+    ['吃的（1）', '古著店（1）', '咖啡廳（1）', '唱片行（1）', '雜貨選物店（1）', '博物館（1）', '美術館（1）', '海生館（1）', '動物園（1）', '庭園（1）']);
+  // 原本就有的店型（沒有新的那幾類）：跟以前一樣照打包檔
+  assert.deepEqual(titlesOf(['record', 'food', 'museum', 'vintage', 'cafe']), ['唱片行（1）', '吃的（1）', '博物館（1）', '古著店（1）', '咖啡廳（1）']);
+  // 只有古著店、沒有唱片行：接在古著店後面；兩種都有、唱片行在前：接在後面那一組（古著店）的後面
+  assert.deepEqual(titlesOf(['zakka', 'food', 'vintage', 'cafe']), ['吃的（1）', '古著店（1）', '雜貨選物店（1）', '咖啡廳（1）']);
+  assert.deepEqual(titlesOf(['record', 'zakka', 'vintage', 'cafe']), ['唱片行（1）', '古著店（1）', '雜貨選物店（1）', '咖啡廳（1）']);
+  // 古著店、唱片行都沒有：留在它自己第一次出現的位置
+  assert.deepEqual(titlesOf(['food', 'zakka', 'cafe']), ['吃的（1）', '雜貨選物店（1）', '咖啡廳（1）']);
+  // 沒有博物館：館所那幾類還是放在一起（美術館留在它自己的位置，海生館接在它後面、動物園再接在後面）
+  assert.deepEqual(titlesOf(['food', 'zoo', 'cafe', 'artmuseum', 'garden', 'aquarium']), ['吃的（1）', '咖啡廳（1）', '美術館（1）', '海生館（1）', '動物園（1）', '庭園（1）']);
+  // 只有一類館所：留在它自己的位置
+  assert.deepEqual(titlesOf(['food', 'zoo', 'cafe']), ['吃的（1）', '動物園（1）', '咖啡廳（1）']);
+  // 同一類的幾家還是同一組
+  assert.deepEqual(titlesOf(['zakka', 'vintage', 'zakka', 'artmuseum', 'zakka']), ['古著店（1）', '雜貨選物店（3）', '美術館（1）']);
+});

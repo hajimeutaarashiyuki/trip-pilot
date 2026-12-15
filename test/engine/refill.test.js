@@ -146,27 +146,28 @@ test('他那天勾了沒排進的同類站先補（推導：他勾的先於引�
 });
 
 test('補的那一家不能擋掉本來排得進來的勾選站（推導）：那天有他勾了沒排進的站、少了被挪走的那一家就排得進來——補了會害它排不進的候選跳過，換下一家；都不行就不補', () => {
-  // FRI：兩家各待 300 分的博物館排滿了，他勾的（可去的）街區排不進；挪走一家博物館它就排得進來。
-  // 候選的博物館：待 300 分的那一家在清單上排前面（補了街區又排不進）、待 60 分的排後面（補了街區照樣排得進來）。
+  // FRI：兩家各待 300 分的庭園排滿了，他勾的（可去的）街區排不進；挪走一家庭園它就排得進來。
+  // 候選的庭園：待 300 分的那一家在清單上排前面（補了街區又排不進）、待 60 分的排後面（補了街區照樣排得進來）。
   // 兩家都離別的站走 9、10 分：換一家的清單列得到（多繞 ≤ 10），但引擎不會把它們當順路站自己排進哪一天（多繞要 ≤ 8）
-  const hall = (id, dwellMin) => mk(id, { category: 'museum', walkFactor: 0, dwellMin });
-  const m1 = hall('博物館一', 300); const m2 = hall('博物館二', 300);
-  const big = hall('大博物館', 300); const small = hall('小博物館', 60); const mx = hall('博物館甲', 60);
+  // 這一條原本用博物館當例子；12-08 起館所（有沒有意義都一樣）引擎補站一律不拿（test/engine/venue-pass-by.test.js），改用庭園——一樣沒有同類上限的店型；這一條驗的事沒變
+  const hall = (id, dwellMin) => mk(id, { category: 'garden', walkFactor: 0, dwellMin });
+  const m1 = hall('庭園一', 300); const m2 = hall('庭園二', 300);
+  const big = hall('大庭園', 300); const small = hall('小庭園', 60); const mx = hall('庭園甲', 60);
   const U = mk('排不進的街區', { walkFactor: 0, dwellMin: 240 });
   const world = [A, big, small, m1, m2, mx, U];
   const far = legFar({ [big.id]: 9, [small.id]: 10 });
   const args = argsOf(world, { leg: far });
   const trip = tripOf([{ date: THU, picks: want(A.id, mx.id) }, { date: FRI, picks: [...want(m1.id, m2.id), { poiId: U.id, priority: 'maybe' }] }]);
   const { before, out } = outcomeOf({ trip, world, args, date: THU, from: mx, to: m1 });
-  assert.deepEqual([ids(before.days[1].plan).sort(), before.days[1].plan.dropped.map((x) => x.poi.id)], [[m1.id, m2.id].sort(), [U.id]], 'FRI：兩家博物館排進去、街區排不進');
-  assert.deepEqual(out.refills.map((r) => [r.fill?.id ?? null, r.kind]), [[small.id, 'pick']], '大博物館在清單前面，但補了它街區就排不進：跳過，補小博物館');
+  assert.deepEqual([ids(before.days[1].plan).sort(), before.days[1].plan.dropped.map((x) => x.poi.id)], [[m1.id, m2.id].sort(), [U.id]], 'FRI：兩家庭園排進去、街區排不進');
+  assert.deepEqual(out.refills.map((r) => [r.fill?.id ?? null, r.kind]), [[small.id, 'pick']], '大庭園在清單前面，但補了它街區就排不進：跳過，補小庭園');
   const { after } = applyOf({ trip, world, args, date: THU, from: mx, to: m1, before, out });
-  assert.ok(ids(after.days[1].plan).includes(small.id) && ids(after.days[1].plan).includes(U.id) && after.days[1].plan.dropped.length === 0, `FRI：小博物館補上、街區也排進來了：${ids(after.days[1].plan).join('→')}`);
-  // 只剩大博物館可補：不補（位置空著），街區照舊排得進來
+  assert.ok(ids(after.days[1].plan).includes(small.id) && ids(after.days[1].plan).includes(U.id) && after.days[1].plan.dropped.length === 0, `FRI：小庭園補上、街區也排進來了：${ids(after.days[1].plan).join('→')}`);
+  // 只剩大庭園可補：不補（位置空著），街區照舊排得進來
   const bare = world.filter((p) => p.id !== small.id);
   const none = outcomeOf({ trip, world: bare, args: argsOf(bare, { leg: far }), date: THU, from: mx, to: m1 });
   assert.deepEqual(none.out.refills.map((r) => r.fill), [null]);
-  // 對照（比做法用的開關）：不管它——補大博物館，街區排不進
+  // 對照（比做法用的開關）：不管它——補大庭園，街區排不進
   const blind = outcomeOf({ trip, world, args, date: THU, from: mx, to: m1, before, policy: { ...choices.REFILL_POLICY, keepRevived: false } });
   assert.deepEqual(blind.out.refills.map((r) => r.fill?.id ?? null), [big.id]);
 });

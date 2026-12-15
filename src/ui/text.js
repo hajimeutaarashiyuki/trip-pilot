@@ -407,7 +407,7 @@ export const TEXT = {
     themeDays: '主題日（哪一天整天逛同一類；沒有就不填）',
     themeDate: '日期',
     themeCategory: '類別',
-    themeCategories: { vintage: '古著', record: '唱片行', cafe: '咖啡廳' },
+    themeCategories: { vintage: '古著', record: '唱片行', cafe: '咖啡廳', zakka: '雜貨選物' },   // 選單上的字：雜貨選物店比照古著店寫「古著」，寫「雜貨選物」（12-08）；全名在下面的 CATEGORY
     departureNote: '出門時間有沒有特別要求（預設 9–10 點，第 3 天起可睡飽）',
     // §2 我、§3 同行者
     s2: '2. 我',
@@ -498,8 +498,8 @@ export const TEXT = {
 };
 
 export const CATEGORY = {
-  shrine: '神社', temple: '寺院', mausoleum: '靈廟', museum: '博物館', garden: '庭園', arcade: '商店街', market: '市場', event: '活動', experience: '體驗', daytrip: '一日遊',
-  vintage: '古著店', record: '唱片行', store: '店', bookstore: '書店', drugstore: '藥妝', gift: '伴手禮', department: '百貨', electronics: '電器', outlet: 'Outlet', street: '街區',
+  shrine: '神社', temple: '寺院', mausoleum: '靈廟', museum: '博物館', artmuseum: '美術館', aquarium: '海生館', zoo: '動物園', garden: '庭園', arcade: '商店街', market: '市場', event: '活動', experience: '體驗', daytrip: '一日遊',
+  vintage: '古著店', record: '唱片行', zakka: '雜貨選物店', store: '店', bookstore: '書店', drugstore: '藥妝', gift: '伴手禮', department: '百貨', electronics: '電器', outlet: 'Outlet', street: '街區',
   food: '吃的', cafe: '咖啡廳', bar: '酒吧', brewery: '酒藏', onsen: '溫泉', cruise: '遊覽船', logistics: '交通', venue: '會場', spot: '坐下來的地方', other: '其他',
 };
 

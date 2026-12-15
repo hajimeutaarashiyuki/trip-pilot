@@ -5,7 +5,7 @@ import { hmToMin, openIntervals, overlapMin } from './time.js';
 import { haversineM, serviceDayOf } from '../geo/matrix.js';   // serviceDayOf：那天跑哪一種時刻表（末班分日別；11-06 第二批）
 import { distToSegmentM } from '../geo/corridor.js';
 import { evaluateSequence, retimeSequence } from './sequence.js';
-import { SHOPPING_CATEGORIES, researchSaysSkip, notAStop } from '../rules/_helpers.js';   // 只借購物類店型清單篩順路站，不是規則邏輯（規則在 rules/shopping-day.js）；後兩個是研究註記的讀法（engineMayInsert 用，分配器同一套）
+import { SHOPPING_CATEGORIES, researchSaysSkip, notAStop, passByVenue, browseBackup } from '../rules/_helpers.js';   // 只借購物類店型清單篩順路站，不是規則邏輯（規則在 rules/shopping-day.js）；中間兩個是研究註記的讀法（engineMayInsert 用，分配器同一套）；passByVenue＝館所四類（填站、順路站的池不拿，只看店型；12-08）；browseBackup＝逛的店裡研究標備案的（填站、順路站的候選排後面，12-08）
 import { CATEGORIES, classifyCategory } from '../data/schema.js';   // 主題日的店型要對得上知識庫的店型（themeCategoryOf）
 import { proposeChoices, swappedAwayFrom, heldSwaps, engineFilledPicks } from './choices.js';   // 二選一（T16）：七天排完才對每天的序列算，不進分數與時刻；choices.js 的 defer 反過來用 planTrip 試排（模組互相引用只在呼叫時用到，沒問題）
 import { personsOf, presentOn, mergeAdjustments, personAvoids, personAvoidWarnings, cityNamesOf } from './persons.js';   // 同行者（T19）：每天在場的人、合併後的調整（取最鬆，原話 #144）、不想去的店型
@@ -128,7 +128,7 @@ export function lastLegsOf({ zones = [], legFn = null, date = null, country = nu
 /**
  * planTrip({ trip, pois, rules, settings, country, kb, legFn, restPool, options }) → { days: [{ date, day, plan }], warnings }
  * - trip.days[]: { date, type, earlyDay, departHM?, dayTrip?, openSlotMin?, anchor?: { poiId } | { theme, poiIds[] }, picks: [{ poiId, priority, dwellMin?, fixedWindow?, errand? }], designated?: [poiId], nightSlotOff?, removed?: [{ poiId, insertedBy?, priority? }] }
- *   anchor.theme：主題日那一類的店型鍵（vintage／record／cafe 這種；需求單上的中文會翻，翻不出記整趟警告 theme-unknown、那天當普通日；themeCategoryOf）
+ *   anchor.theme：主題日那一類的店型鍵（vintage／record／cafe／zakka 這種；需求單上的中文會翻，翻不出記整趟警告 theme-unknown、那天當普通日；themeCategoryOf）
  *   removed 帶 insertedBy 'engine' ＝ 他拒絕過引擎插的站：那天不再插同一種（priority 'rest' 恢復站／'filler' 填站；沒記 priority 的舊資料當恢復站）
  *   （profile §2.4 細則「拒絕＝跳過，不觸發改案、不罰、當天不再重插，連跑警告降成提示」；原話 #126 拒絕的是恢復，拒絕一家填站不等於拒絕恢復）
  *   openSlotMin：這天的留白分鐘（缺＝settings.openSlotMinPerDay；departure 日 0），dayWindow 從收工時刻扣掉
@@ -693,8 +693,8 @@ export function insertOnTheWay({ plan, onway = [], day, home, legFn, rules, sett
  * 繞路＝走到它再走到下一站，比直接走多出的分鐘；搭車段不算順路。候選：先過 engineMayInsert（知識庫裡本來就不主動排的店不拿）、在當日區域、不在 exclude、
  * 不是交通／活動／錢湯／一日遊（NO_FILL_CATEGORIES）、不是購物類（SHOPPING_CATEGORIES：百貨、商店街、藥妝、電器、outlet——順路站只拿「為了逛而去」的店，
  * 原話 #170 舉的是「值得逛的古著店」、#20「順路的探店」、#82「經過古著店之類的服裝店或是店家的逛街行程」；「為了買而去」的店只走購物日（#36、#55）或順路購買（#29），
- * 10-13 七天實驗引擎把藥妝店、百貨當順路站塞了五次）、營業時間要有（不知道開不開的不插）；
- * 依繞路分鐘取最近 settings.onTheWayPoolMax（預設 4）家；價值 PRIORITY_VALUE.onway（預設 30，低於 maybe 的 45）、optional、insertedBy engine，
+ * 10-13 七天實驗引擎把藥妝店、百貨當順路站塞了五次）、不是館所（passByVenue：博物館、美術館、海生館、動物園，有沒有意義都不拿，12-08；見 PASS_BY 那一段）、營業時間要有（不知道開不開的不插）；
+ * 依繞路分鐘取最近 settings.onTheWayPoolMax（預設 4）家——逛的店裡研究標備案的先排到沒標的後面再取（12-08）；價值 PRIORITY_VALUE.onway（預設 30，低於 maybe 的 45）、optional、insertedBy engine，
  * 站數、逛店連跑等規則照管；順路站也算進同類的家數（非主題日 ≤2 連順路站一起數；他 10-24 更正，原話 #185；rules/same-type-day.js、dim-cat-count.js），他不要就按「不去了」（記 priority 'onway'，那天不再插順路站）。
  * 順路是排順序的邏輯、不是另一種站：插進去的站受同一套規則（#185）；只插在它順路的那一段、不為了一家店回頭（#185 第三句「同一個區域就不用再逛第二遍了 除非會因為其他的行程而經過這個區域」，跟 zone-reentry 同一個意思；insertOnTheWay）。
  */
@@ -702,7 +702,7 @@ export function onTheWayCandidates({ restPool = [], day, exclude = new Set(), ho
   if (!restPool.length || !plan?.sequence?.length) return [];
   const maxDetour = settings.onTheWayDetourMin ?? 8;
   // 順路站是「值得逛」的店，不拿恢復站（咖啡廳、餐廳、酒吧由恢復站與填站的邏輯管）；在場的人不想去的店型不拿（T19）
-  const pool = restPool.filter((p) => engineMayInsert(p) && !NO_FILL_CATEGORIES.has(p.category) && !SHOPPING_CATEGORIES.includes(p.category) && p.recovery !== true && p.hours && (day.regionZones ?? []).includes(p.zoneId) && !exclude.has(p.id) && !personAvoids(day.adjust, p));
+  const pool = restPool.filter((p) => engineMayInsert(p) && !NO_FILL_CATEGORIES.has(p.category) && !passByVenue(p) && !SHOPPING_CATEGORIES.includes(p.category) && p.recovery !== true && p.hours && (day.regionZones ?? []).includes(p.zoneId) && !exclude.has(p.id) && !personAvoids(day.adjust, p));
   if (!pool.length) return [];
   const walkOnly = (leg) => leg && (leg.rideMin ?? 0) === 0 ? (leg.walkMin ?? 0) : null;
   const stops = [home, ...plan.sequence.map((s) => s.poi)].filter(Boolean);
@@ -718,7 +718,9 @@ export function onTheWayCandidates({ restPool = [], day, exclude = new Set(), ho
       if (detour <= maxDetour && detour < (best.get(p.id)?.detour ?? Infinity)) best.set(p.id, { p, detour });
     }
   }
-  return [...best.values()].sort((x, y) => x.detour - y.detour).slice(0, settings.onTheWayPoolMax ?? 4)
+  // 先後（12-08）：逛的店裡研究標備案的排在沒標的後面（browseBackup；只分兩級），同一級照繞路少的在前。排在取前幾家之前：池子的名額先給沒標的；
+  // 備案不是門——繞路那道門照原本的繞路算，沒標的不夠時標備案的照樣進池、照樣插。下面 insertOnTheWay 照這個先後一家一家試。
+  return [...best.values()].sort((x, y) => browseBackup(x.p) - browseBackup(y.p) || x.detour - y.detour).slice(0, settings.onTheWayPoolMax ?? 4)
     // 順路是看一下，不是待一下午：停留最多 onTheWayMaxDwellMin（預設 45；10-13 試走包把 135 分的商店街整條塞進 8/17）
     .map(({ p, detour }) => ({ poi: p, priority: 'onway', optional: true, insertedBy: 'engine', detourMin: detour, dwellMin: Math.min(p.dwellMin ?? settings.defaultDwellMin ?? 60, settings.onTheWayMaxDwellMin ?? 45) }));
 }
@@ -882,9 +884,9 @@ export function restCandidates({ restPool = [], candidates = [], day, exclude = 
  * 早上的空檔只能靠這條觸發）：gap＝時窗起點 → 第一站開門，中點取住宿與第一站
  * （openIntervals 找到達後第一個營業區間的開門；沒有結構化時段就用它排定的開始時刻）；不到 settings.fillMinGapMin（預設 15）分的空檔不填。
  * 候選：restPool 裡先過 engineMayInsert（知識庫裡本來就不主動排的店不拿）、不是交通、活動、錢湯、一日遊的站（NO_FILL_CATEGORIES；店型不另限，原話 #161「任何站都可以」——
- * 購物類填在非購物日由規則 shopping-day 罰掉，購物日照填），在當日區域內、不在 exclude 裡（任何一天勾的、按過不去了的、前幾天插過的）、
+ * 購物類填在非購物日由規則 shopping-day 罰掉，購物日照填）、不是館所（passByVenue：有沒有意義都不拿，12-08），在當日區域內、不在 exclude 裡（任何一天勾的、按過不去了的、前幾天插過的）、
  * 空檔開始時就已經開門（原話 #164：填站不能自己再等一次開門；沒有結構化時段視為有開；當天休息跳過），沒開的不佔 fillPoolMax 名額；
- * 依到「等開門那站與它前一站（沒有就住宿）中點」的直線距離取最近 settings.fillPoolMax 家。
+ * 依到「等開門那站與它前一站（沒有就住宿）中點」的直線距離取最近 settings.fillPoolMax 家——逛的店裡研究標備案的先排到沒標的後面再取（12-08）。
  * 等的那站前面整塊能往後挪時（搭車過來的那一塊，受各站關門時刻限制），鬆弛算成搭車前、上一區的空檔，填站也可以放那裡（upstreamGap，T24）。
  * 候選帶 gap（規則 filler-gap 擋在空檔外的排法）與 dwellMin = min(店的停留, 空檔長度 − fillMinGapMin)（留給兩段移動），裁完不到 fillMinGapMin 的不拿、不佔名額；
  * 價值 0（priority 'filler'）、optional、insertedBy 'engine'，可拒絕。
@@ -892,7 +894,7 @@ export function restCandidates({ restPool = [], candidates = [], day, exclude = 
  */
 export function fillCandidates({ restPool = [], candidates = [], day, exclude = new Set(), home = null, plan, settings = {}, legFn = null }) {
   if (!restPool.length || !plan?.sequence?.length) return [];
-  const pool = restPool.filter((p) => engineMayInsert(p) && !NO_FILL_CATEGORIES.has(p.category) && (day.regionZones ?? []).includes(p.zoneId) && !exclude.has(p.id) && !personAvoids(day.adjust, p));   // 在場的人不想去的店型不拿（T19）
+  const pool = restPool.filter((p) => engineMayInsert(p) && !NO_FILL_CATEGORIES.has(p.category) && !passByVenue(p) && (day.regionZones ?? []).includes(p.zoneId) && !exclude.has(p.id) && !personAvoids(day.adjust, p));   // 在場的人不想去的店型不拿（T19）
   const out = new Map();
   const minGap = settings.fillMinGapMin ?? 15;
   // 一段空檔 → 離它最近、開始時有開的幾家店；同一家店靠近兩段空檔時歸離它比較近的那段（城裡的店不該綁在松島那段空檔裡，T24）
@@ -900,8 +902,10 @@ export function fillCandidates({ restPool = [], candidates = [], day, exclude = 
     const gapMin = gap.endMin - gap.startMin;
     if (gapMin < minGap) return;
     const distance = (p) => (mid && hasCoords(p) ? haversineM(mid, p) : Infinity);
+    // 先後（12-08）：逛的店裡研究標備案的排在沒標的後面（browseBackup；只分兩級），同一級照離空檔近的在前；名額先給沒標的。
+    // 搜尋裡價值一樣的候選照這個先後試、分數一樣時先試的留著（engine/core.js orderCandidates）——所以兩家一樣合適時排進空檔的是沒標的；標備案的那一家排起來分數比較高時，搜尋還是會挑它。
     pool.filter((p) => openFrom(p, day.date, gap.startMin, minGap))
-      .map((p) => ({ p, d: distance(p) })).sort((a, b) => (a.d === b.d ? 0 : a.d < b.d ? -1 : 1)).slice(0, settings.fillPoolMax ?? 6)
+      .map((p) => ({ p, d: distance(p) })).sort((a, b) => browseBackup(a.p) - browseBackup(b.p) || (a.d === b.d ? 0 : a.d < b.d ? -1 : 1)).slice(0, settings.fillPoolMax ?? 6)
       .forEach(({ p, d }) => {
         const prev = out.get(p.id);
         if (prev && prev.d <= d) return;
@@ -965,6 +969,11 @@ export function upstreamGap({ sequence, index, day, legFn, home }) {
 // 一日遊的複合條目（daytrip：「松島（遊覽船＋瑞巖寺＋圓通院）」那種是研究摘要，不是一個地點；10-13 七天實驗 8/14 引擎把「鹽竈（神社＋壽司）」當站插進去）、
 // 會場（venue：研討會、演唱會的場地，只有旅程檔那天勾了它、帶 fixedWindow 才有意義；知識庫的營業時間寫的是那天的時段卻解析成七天都開，
 // 不擋的話 8/13 等開門的空檔會把研討會會場當 60 分的填站插進去——10-14 T23 審查）。順路站的池同一張。
+// PASS_BY——館所（博物館、美術館、海生館、動物園；12-05）不放進這一張：這一張同時管走廊清單（corridorFor），
+// 放進來走廊清單也不列了，而順路看正是「經過時列給他看、他按升級成站才排」。所以另外擋，兩個判斷式（rules/_helpers.js；12-08 分開）：
+// 單日引擎自己挑店的三處只看店型（passByVenue）——填站與順路站的池各自多過一道（上面兩處）、挪店之後補站也不拿（engine/choices.js refillCandidates），有沒有意義、是不是六星都不拿；
+// 多日分配器看的是 passByOnly（engine/allocate.js poolGatesOf）：沒有意義的不放進候選池；六星的照第③層分進某一天，有意義的（significance 與出處都有）12-15 起在「館所」那一層、別的都分完了才分；排進去的停留完整。
+// engineMayInsert 與走廊清單的門 corridorEligible 都不動——現場改案的池（ui/now.js fieldPool：研究填的備案）照舊。他勾的、需求單點名的、旅程檔已經寫的、走廊清單按「升級成站」的照一般的站排。
 const NO_FILL_CATEGORIES = new Set(['logistics', 'event', 'onsen', 'daytrip', 'venue']);
 
 /**
@@ -1080,8 +1089,8 @@ export function fixedSpanMin(fw) {
 
 /**
  * 主題日的店型：themeCategoryOf(day, warnings?) → 店型鍵或 null（沒有主題、或主題看不出是哪一類店）。
- * 來源是旅程檔 days[].anchor.theme（需求單 §1 骨架表的主題日欄，規劃者寫進旅程檔；DESIGN §4）。合法值是店型鍵（vintage／record／cafe 這種，src/data/schema.js CATEGORIES）；
- * 寫成需求單上的中文（古著／唱片行／咖啡廳）就照知識庫店型的對照表翻（derive/category.json，跟 normalizePoi 認店型同一張）；
+ * 來源是旅程檔 days[].anchor.theme（需求單 §1 骨架表的主題日欄，規劃者寫進旅程檔；DESIGN §4）。合法值是店型鍵（vintage／record／cafe／zakka 這種，src/data/schema.js CATEGORIES）；
+ * 寫成需求單上的中文（古著／唱片行／咖啡廳／雜貨選物；寫全名「古著店」「雜貨選物店」也一樣）就照知識庫店型的對照表翻（derive/category.json，跟 normalizePoi 認店型同一張）；
  * 翻不出來記整趟警告 theme-unknown、那天當普通日排（同類 ≤2 照管）——不這樣的話畫面會寫「XX主題日」、引擎卻照普通日排、落選理由還寫同類上限（10-14 T25 審查）。
  * 壞輸入不丟錯（總則 0），跟 shoppingDaysOf 同一種處理；warnings 可不給。
  */
@@ -1091,7 +1100,7 @@ export function themeCategoryOf(day, warnings = null) {
   if (CATEGORIES.includes(raw)) return raw;
   const { key } = classifyCategory(raw);
   if (key !== 'other') return key;
-  if (Array.isArray(warnings)) warnings.push({ code: 'theme-unknown', date: day.date, msg: `${day.date} 的主題「${raw}」看不出是哪一類店（寫古著、唱片行、咖啡廳這種類別），那天當普通日排` });
+  if (Array.isArray(warnings)) warnings.push({ code: 'theme-unknown', date: day.date, msg: `${day.date} 的主題「${raw}」看不出是哪一類店（寫古著、唱片行、咖啡廳、雜貨選物這種類別），那天當普通日排` });
   return null;
 }
 

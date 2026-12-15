@@ -1,6 +1,8 @@
 // 驗一城的研究產出（data.json）能不能進管線：必填欄位、店型認不認得、營業時間解析得出幾成、歸區率、座標覆蓋、重複 id、研究註記欄位（值看不懂的、註記還寫在店名裡的）、
 // 能當哪一餐的欄位 meals（吃的類標了幾站、各餐幾家、值看不懂的、咖啡廳酒吧只寫 true 沒有說明的、還沒標的照店型推導會算成什麼）、
-// 幾個選填欄位的形狀（closedDates、samePlace、closeRisk、zones.json 連結的末班 last、國家層的餐段與特殊時刻表；11-17，判法在 tools/kb-shape.mjs，也可以單獨跑）。
+// 幾個選填欄位的形狀（closedDates、samePlace、closeRisk、zones.json 連結的末班 last、國家層的餐段與特殊時刻表；11-17，判法在 tools/kb-shape.mjs，也可以單獨跑）、
+// 類別開頭與整串認出的店型不一樣的（12-08；只提醒）：category 第一個括號之前那一段單獨認得出店型、卻跟整串認出的不同——整串照對照表的先後，被括號裡的字先認走了
+// （「咖啡廳（附設雜貨選物）」整串是雜貨選物店、開頭是咖啡廳）。逐筆列出來給研究看是類別要改寫、還是對照表的先後要調；不擋打包、不改結論。
 // 用法：node tools/kb-check.mjs <知識庫資料夾> [--country <country.json>]
 //   國家層預設照 <城>/city.json 的 countryId 找 <城>/../country/<id>.json（跟 tools/pack.mjs 同一個找法）；找不到就不查國家層那兩樣、報告裡寫明。
 // 唯讀、報告型：永遠 exit 0；最後一行「可以打包」或「先補這些」。有 zones.json／coords.json 才算歸區率與座標覆蓋。
@@ -9,7 +11,8 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { normalizePoi, RESEARCH_FIELDS, MEALS_FIELD } from '../src/data/schema.js';
+import { normalizePoi, classifyCategory, RESEARCH_FIELDS, MEALS_FIELD } from '../src/data/schema.js';
+import { CATEGORY } from '../src/ui/text.js';   // 店型的中文名（類別開頭那一段印人話）
 import { researchNameHints } from '../src/rules/_helpers.js';
 import { servesMeal, hasMealsField, MEAL_NAMES } from '../src/rules/_slots.js';   // 這家店能當哪一餐：引擎的讀法（欄位優先、沒欄位照店型推導），統計用同一個
 import { zoneOfPoi } from '../src/geo/zones.js';
@@ -23,6 +26,8 @@ export const THRESHOLDS = { zonedRate: 0.9, coordsRate: 0.9, hoursRate: 0.8 };
 export const LIST_LIMIT = 20;   // 有問題的站名清單只印前幾個
 // 「吃的類」＝該標能當哪一餐（meals）的店型；帶舊旗標 meal: true 的站（祭典攤位）與已經寫了 meals 的站不分店型也算進來
 export const EATING_CATEGORIES = ['food', 'bar', 'cafe'];
+// 類別開頭與整串比不比：category 用這幾個字開頭的是交通與資訊的條目（對照表第一條），不比
+export const HEAD_SKIP_PREFIXES = ['交通｜', '實用｜'];
 // === 以上 ===
 
 const LOW_CONFIDENCE = new Set(['zone', 'fuzzy', 'unzoned']);
@@ -47,7 +52,9 @@ export function checkKb({ data, zones = null, coords = null, links = null, count
   const s = {
     rows: rows.length, stations: 0, notPlaces: 0,
     missing: {},                                     // 欄位 → [站名]
-    category: { recognized: 0, unknown: [], byKey: {} },
+    // headMismatch（12-08）：category 第一個「（」或「(」之前那一段單獨認得出店型（不是其他）、卻跟整串認出的不一樣的，逐筆 { name, category 原文, head 開頭認成的鍵, whole 整串認成的鍵 }；
+    // 沒括號的、開頭是 HEAD_SKIP_PREFIXES 的不比。逐筆數，不看是不是同店多類別。只提醒。
+    category: { recognized: 0, unknown: [], byKey: {}, headMismatch: [] },
     hours: { applicable: 0, parsed: 0, partial: 0, unparsed: [] },
     zones: zones ? { total: Object.keys(zones).length, zoned: 0, unzoned: [] } : null,
     coords: coords ? { needed: 0, covered: 0, byConfidence: {}, lowConfidence: 0, nulls: [], absent: [] } : null,
@@ -67,6 +74,11 @@ export function checkKb({ data, zones = null, coords = null, links = null, count
     const { poi, warnings } = normalizePoi(raw);
     const label = raw.name_zh || raw.name_local || poi.id;
     for (const f of REQUIRED_FIELDS) if (!String(raw[f] ?? '').trim()) (s.missing[f] ??= []).push(label);
+    const head = categoryHead(raw.category);
+    if (head !== null) {
+      const headKey = classifyCategory(head).key;
+      if (headKey !== 'other' && headKey !== poi.category) s.category.headMismatch.push({ name: label, category: String(raw.category), head: headKey, whole: poi.category });
+    }
     for (const f of Object.keys(RESEARCH_FIELDS)) if (raw[f] !== undefined && raw[f] !== null) s.research.byField[f] = (s.research.byField[f] ?? 0) + 1;
     for (const w of warnings) if (w.code === 'research-field-bad') s.research.bad.push(`${label}［${w.field}：${JSON.stringify(raw[w.field])}］`);
     const hints = researchNameHints(poi);
@@ -119,6 +131,17 @@ export function checkKb({ data, zones = null, coords = null, links = null, count
 
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 100);
 
+/** category 第一個「（」或「(」之前那一段；沒括號、括號前是空的、開頭是 HEAD_SKIP_PREFIXES 的回 null（不比）。 */
+function categoryHead(category) {
+  const text = String(category ?? '');
+  if (HEAD_SKIP_PREFIXES.some((p) => text.startsWith(p))) return null;
+  const cut = text.search(/[（(]/);
+  const head = cut < 0 ? '' : text.slice(0, cut).trim();
+  return head || null;
+}
+/** 店型印成「中文名（鍵）」。 */
+const typeName = (key) => `${CATEGORY[key] ?? key}（${key}）`;
+
 function verdictOf(s) {
   const blocking = []; const notes = [];
   const missingN = Object.values(s.missing).reduce((n, l) => n + l.length, 0);
@@ -139,6 +162,8 @@ function verdictOf(s) {
     if (s.coords.lowConfidence) notes.push(`${s.coords.lowConfidence} 站座標是區心頂替或模糊命中，抽查`);
   }
   if (s.duplicates.some((d) => d.sameStore)) notes.push(`${s.duplicates.filter((d) => d.sameStore).length} 家店列在多個類別（打包會合併成一筆）`);
+  // 類別開頭與整串認出的店型不一樣（12-08）：只提醒——整串認成什麼是照對照表的先後，可能就是研究要的，也可能是被括號裡的字先認走了，要人看
+  if (s.category.headMismatch.length) notes.push(`${s.category.headMismatch.length} 筆的類別開頭與整串認出的店型不一樣（明細看「類別開頭」那一段；排的時候用的是整串認出的那一種）`);
   // 研究註記欄位：值看不懂直接擋（寫錯字的 researchRank 會靜靜變成沒標、形狀不對的 unlockWhen 照樣會鎖）；註記還寫在店名裡的只提醒（引擎會退回認店名字樣，排得出來）
   if (s.research.bad.length) blocking.push(`研究註記欄位的值看不懂 ${s.research.bad.length} 處（照 src/data/schema.js RESEARCH_FIELDS 改）`);
   if (s.research.nameOnly.length) notes.push(`${s.research.nameOnly.length} 筆的研究註記還寫在店名裡（首選／備案／保底／備援／可略過／不可指望／A vs B），引擎會退回認店名；搬成欄位、店名清掉那些字`);
@@ -196,6 +221,12 @@ export function formatReport(s, label = 'data.json') {
       + `；${k.country ? `國家層餐段 ${c.mealSlots} 段、特殊時刻表 ${c.specialSchedule} 筆` : '國家層的餐段與特殊時刻表沒查（找不到國家層檔）'}`
       + `${bad.length ? `；看不懂 ${bad.length}${list(bad.map((p) => `${p.where}［${p.msg}］`))}` : '；都看得懂'}`);
   }
+  // 類別開頭與整串認出的店型不一樣的（12-08；只提醒，逐筆全列）
+  const hm = s.category.headMismatch;
+  if (hm.length) {
+    lines.push(`類別開頭與整串認出的店型不一樣：${hm.length} 筆（類別第一個括號之前那一段單獨認得出店型，整串卻被對照表裡排在前面的字認成別的；排的時候用的是整串認出的那一種——看是類別要改寫，還是對照表的先後要調）`);
+    for (const x of hm) lines.push(`- ${x.name}［${x.category}］開頭認成 ${typeName(x.head)}、整串認成 ${typeName(x.whole)}`);
+  } else lines.push('類別開頭與整串認出的店型：沒有不一樣的');
   if (s.verdict.notes.length) lines.push(`要注意：${s.verdict.notes.join('；')}`);
   lines.push(s.verdict.ok ? '結論：可以打包' : `結論：先補這些：${s.verdict.blocking.join('；')}`);
   return lines.join('\n');

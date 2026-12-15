@@ -12,12 +12,13 @@
 //    研究判可略過的不拿（知識庫欄位 researchSkip；researchSaysSkip）；不是一個地點的條目不拿（知識庫欄位 notAStop，研究拿兩家比較的摘要那種；comparisonEntry）——
 //    這兩條與下面的研究註記 11-06 從店名括號搬成知識庫欄位（原話 #191 其餘照預設；欄位規格在 data/schema.js RESEARCH_FIELDS），讀法在 rules/_helpers.js：
 //    有欄位照欄位，整個欄位沒有才退回店名字樣（「可略過」「不可指望」、店名寫「A vs B」、「首選」「備案／保底／備援」）——別的城市的知識庫可能還沒欄位化；
-//    任何一天按過「不去了」的不拿。
+//    任何一天按過「不去了」的不拿。順路看的館所（沒有標意義、沒評六星的博物館、美術館、海生館、動物園；rules/_helpers.js passByOnly，12-05）不拿：
+//    那是經過時列在走廊清單、他勾了才排的地方；需求單點名的照點名那一層排（NAMED_BYPASS），他評六星的照③，有標意義的自成一層、最後才分（13）。
 //    活動（event）綁日期、哪天去是骨架的事（草案第一節：有時限的優先當主行程），只在主行程也是活動的那天分（縁日攤位跟著花火；推導——知識庫的活動營業時間常解析成七天都開，自由分會把 8/16 的流灯会放到 8/15）。
 // 3. 層級（profile §2.2）：② 需求單點名（每個人的 go.designated、mustEat 對得上店名；寫的是店型「神社」「古著店」不算，店型對照表裡的品牌字「Yodobashi」「三越」算點名）
-//    → ③ 六星（my.rating 6）與有憑據的意義類（significance 且 significanceSource；只有店家自述的不拿豁免，DESIGN §4）
-//    → ④ 品項落點（item 有值、或需求單要買的對得上 item／items[]）→ 其餘。骨架的主行程與指定站不是候選、不分配。
-// 4. 逐層分配（②→③→④→其餘）：每個候選對每一天算適合度、分到最合適的那天（草案第二節）——
+//    → ③ 六星（my.rating 6）與有憑據的意義類（significance 且 significanceSource；只有店家自述的不拿豁免，DESIGN §4；館所四類有標意義的不在這一層，見 13）
+//    → ④ 品項落點（item 有值、或需求單要買的對得上 item／items[]）→ 其餘 → 館所（13）。骨架的主行程與指定站不是候選、不分配。
+// 4. 逐層分配（②→③→④→其餘→館所）：每個候選對每一天算適合度、分到最合適的那天（草案第二節）——
 //    硬條件：那天有開（營業時間落在時窗內、而且落在固定時段釘住以外的空檔；沒營業時間資料視為有開，規則 hours 自己跳過）→ 在當日區域（regionZonesFor）→ 同行者不去的店型不拿（T19）→ 購物類只在購物日（代購品項順路買不受限）；
 //    配額：非主題日 SAME_TYPE_CATEGORIES 各 ≤ settings.sameTypeMaxPerDay、每天午餐／晚餐各一家吃的（country.mealSlots）、夜間站一家（country.nightSlot）、同一家整趟一次、同一品項整趟一個落點、一天最多 allocItemMaxPerDay 個品項落點；
 //    研究註記（researchRank；知識庫欄位 researchRank 'first'｜'backup'）：吃的站標備案的不主動排當一餐（原話 #6、#13 沒興趣的善治郎正是研究標「保底備案」的那家；
@@ -31,7 +32,7 @@
 // 5. 每天跑單日引擎驗證（planTrip，規則全部）：被丟的分配站那天不再試，然後把還沒分到的候選再分一輪（被丟的試別天、同品項的換另一家、空出來的位子回填），再驗證一次；
 //    還有被丟的就再來一輪，最多驗證 MAX_VERIFY_RUNS 趟（三趟；第一版只搬一次，公務版的 On 鞋首選店 8/12 被丟、搬到 8/14 又被丟，同品項另外六家連試都沒試到），最後一趟丟的留候選池。
 //    骨架的站不動（丟了只記在 report.verify）。留池理由全部在最後重算（分配當下記的理由，驗證搬動之後會失真）。
-// 6. priority：②③ 'want'、④ 與其餘 'maybe'；骨架照旅程檔；品項落點帶 errand: true（順路購買，rules/shopping-day.js 不罰；T22 的欄位）、停留裁到 30 分（DESIGN §1.5「當一個 ≤30 分的站」）。
+// 6. priority：②③ 'want'、④、其餘與館所 'maybe'；骨架照旅程檔；品項落點帶 errand: true（順路購買，rules/shopping-day.js 不罰；T22 的欄位）、停留裁到 30 分（DESIGN §1.5「當一個 ≤30 分的站」）。
 // 7. 11-06 他的兩句話落地（原話 #189、#190；規則那邊同一天改，算法共用 rules/_slots.js）：
 //    餐段放寬（#189「晚餐提早或延後 都可以」）：「這家店能不能當午餐／晚餐」＝它是那一餐有開的店（原本的餐段裡開著），而且餐段前後各放寬 settings.mealGraceMin 之後的時窗裡、
 //    固定時段釘住以外有它開著的空檔（mealSlotFor；slotsOf 的 win 就是規則 meal-slots 算一餐用的同一個時窗）——主行程佔住餐段那天，開演前、散場後吃得到的店也能當那一餐；
@@ -68,11 +69,23 @@
 //    另外（(c) 的必要條件）：同一處在知識庫寫成兩筆的（欄位 samePlace；主控 11-11 定「同一處當同一家」）整趟只分一筆——不然朝市佔了早餐、空出來的午餐會被同一個朝市的另一筆拿走。
 //    品項落點例外：同一家店各帶一樣他要買的東西的兩筆可以排在同一天（進去一次買兩樣），別天不再去一次（judge 裡有三種做法的數字）。
 //    (c) 與同一處兩種做法各試過幾種才取的，數字在 judge 與 breakfastOn 的註解。沒有 meals 欄位、沒有早餐段、沒有 samePlace 的舊打包檔分配結果不變。
+// 12. 12-08（主控的裁決；都是推導）：
+//    逛的店（古著店、唱片行、雜貨選物店）裡研究標備案的，同一層的先後排在沒標的後面——星等之後、遠近之前（下面 order；rules/_helpers.js browseBackup）。只管先後、不是門：
+//    位子夠就照分，同類一天的上限滿了、站數到了的時候留在候選池的是它。吃喝類標備案的照舊是 11(b) 那一條（不主動分），品項落點與餐段的首選／備案照舊是 4 那一條。
+//    報告多一欄 report.pickedNotPlaced（原本勾了、這次沒排）：旅程檔裡原本勾著（不是骨架）、這次沒排進任何一天的站，逐筆 { date 哪一天勾的, poiId, name, reason }——
+//    被候選池的門擋的寫那道門的人話（順路看的館所、研究判這趟可略過…），過了門沒分進去的照它留在候選池的那一句。只加報告、不改分配：寫回旅程檔時骨架以外的勾選整批換掉（1），他勾過的站不見要講得出來。
+// 13. 12-15（主控決策檔 Q 節 Q1 第 4、9 點；都是推導）：
+//    有標意義的館所最後才分：博物館、美術館、海生館、動物園裡 significance 有值、也有出處的（是哪一種意義不看），不算第③層，自成一層「館所」（levelOf 回 'venue'）——
+//    每一輪都排在其餘那一層後面才分（round 最後那一段），分進去標可去（place）。館所值不值得去看的是代表性、有代表性的也只是「有時間、順路才排」（profile 總則 1、3）；
+//    12-08 那一版把它們放第③層（最先分、標想去），主控在真資料上量到兩家市中心的小美術館一標就擠掉三家原本排得進的店、九家換天。
+//    不變的：他評六星的館所照舊③、需求單點名的照舊②、沒有標意義的照舊不進候選池（2）、不是館所的意義類點照舊③；單日引擎一律不拿館所（engine/trip.js、choices.js 的 passByVenue）。
+//    這一層跟別層一樣吃不到「最後一趟驗證之後才空出來的位子」（5：驗證最多 MAX_VERIFY_RUNS 趟，最後一趟丟的不再回填）；前兩趟驗證空出來的位子每一輪都是其餘那一層先拿、剩的才輪到它。
+//    當日區域多算那一天骨架裡每一站所在的區（regionZonesFor 的 skeletonPois；做法與理由寫在那個函式的註解）：他指定要去的站在別的區時，那一區的候選過得了區域那一關。
 import { planTrip, dayWindow, airportTransitMin, resolveHome, shoppingDaysOf, themeCategoryOf, fixedWindowOf, fixedSpanMin, breakfastNearHome } from './trip.js';
 import { samePlace } from './swap.js';   // 同一個地點在知識庫寫成兩筆（仙台朝市／仙台朝市商店街）：「同一家整趟一次」要當同一家
 import { openIntervals, minToHm } from './time.js';
 import { serviceDayOf } from '../geo/matrix.js';   // 那天跑哪一種時刻表（末班分日別）
-import { SAME_TYPE_CATEGORIES, SAME_TYPE_NAMES, SHOPPING_CATEGORIES, researchSaysSkip, researchRank, notAStop } from '../rules/_helpers.js';   // 後三個＝研究註記的讀法（知識庫欄位優先、沒欄位退回店名字樣）
+import { SAME_TYPE_CATEGORIES, SAME_TYPE_NAMES, SHOPPING_CATEGORIES, PASS_BY_CATEGORIES, researchSaysSkip, researchRank, notAStop, passByOnly, browseBackup } from '../rules/_helpers.js';   // researchSaysSkip、researchRank、notAStop＝研究註記的讀法（知識庫欄位優先、沒欄位退回店名字樣）；PASS_BY_CATEGORIES＝館所四類（有標意義的自成一層、最後才分，12-15）；passByOnly＝順路看的館所（12-05）；browseBackup＝逛的店裡研究標備案的（同一層排後面，12-08）
 import { mealSlotsOf, coversMealSlot, nightWindowOf, dayTripReturnByMin, servesMeal, lastTrainMisses, lastTrainText } from '../rules/_slots.js';   // 餐段（含放寬，原話 #189）、夜間時段、一日遊回程（原話 #190）、這家店能當哪一餐（原話 #195）、哪幾站趕不上末班車（驗證收回用）：跟規則同一把尺
 import { personsOf, presentOn, mergeAdjustments, personAvoids, cityNamesOf } from './persons.js';
 import { classifyCategory } from '../data/schema.js';
@@ -94,8 +107,8 @@ export const ALLOC_DEFAULTS = Object.freeze({
 
 /** 分配器不拿的店型：交通與會場（骨架給）、一日遊複合條目、坐下來的地方（推導，見檔頭 2）。 */
 export const NO_ALLOC_CATEGORIES = new Set(['logistics', 'venue', 'daytrip', 'spot']);
-/** 層級的人話名字（報告用）。 */
-export const LEVEL_NAMES = Object.freeze({ skeleton: '骨架', 2: '②', 3: '③', 4: '④', rest: '其餘' });
+/** 層級的人話名字（報告用）。venue＝有標意義的館所那一層（12-15；最後才分，見檔頭 13）。 */
+export const LEVEL_NAMES = Object.freeze({ skeleton: '骨架', 2: '②', 3: '③', 4: '④', rest: '其餘', venue: '館所' });
 /** 吃的站（餐段配額看的店型）：分配器只拿 food 當「吃的」——咖啡廳走同類配額、酒吧走夜間站（推導）。規則 rules/meal-slots.js 不分店型、看那家店能不能當那一餐（rules/_slots.js servesMeal）；下面的 isMeal 用同一把尺、再加店型這一條 */
 const MEAL_CATEGORY = 'food';
 const NIGHT_CATEGORY = 'bar';
@@ -139,12 +152,15 @@ export { researchSaysSkip, researchRank, notAStop as comparisonEntry };
 /**
  * 候選池的門，一家店卡在哪幾道（鍵的陣列；空陣列＝過門）：
  * 'category' 分配器不拿的店型（NO_ALLOC_CATEGORIES）、'notAStop' 不是一個地點的條目——這兩道是「排不了」；
- * 'curated' 挖寶型（curated:false）、'rating' 他評過 ≤2 星、'losses' 落選兩次、'unlock' 還沒解鎖（unlockWhen）、'skip' 研究判可略過——這五道是「不主動排」（跟 trip.js engineMayInsert 同一批，item 不扣）。
+ * 'curated' 挖寶型（curated:false）、'rating' 他評過 ≤2 星、'losses' 落選兩次、'unlock' 還沒解鎖（unlockWhen）、'skip' 研究判可略過——這五道是「不主動排」（跟 trip.js engineMayInsert 同一批，item 不扣）；
+ * 'passBy' 順路看的館所（rules/_helpers.js passByOnly：沒有標意義、沒評六星的博物館、美術館、海生館、動物園；12-05）也是「不主動排」——經過時列在走廊清單、他勾了或需求單點了才排；
+ * 他評六星的（第③層）、有標意義的（館所那一層，最後才分；12-15）不卡這一道。
  */
 export function poolGatesOf(p) {
   const out = [];
   if (!p) return out;
   if (NO_ALLOC_CATEGORIES.has(p.category)) out.push('category');
+  if (passByOnly(p)) out.push('passBy');
   if (p.curated === false) out.push('curated');
   if (Number.isFinite(p.my?.rating) && p.my.rating <= 2) out.push('rating');
   if ((p.poolLosses ?? 0) >= 2) out.push('losses');
@@ -165,9 +181,9 @@ export function poolEligible(p) {
 /**
  * 需求單點名的店不看的門：「不主動排」的那五道（總則 3：沒有硬排除清單、點名的一律排）。主控 11-06 定的是挖寶型、未解鎖、研究判可略過三道（上一批實測靜靜不排的 JAM、Second Street、善治郎）；
  * ≤2 星與落選兩次同屬「不主動排」（profile §7 星等表、原話 #89），一併放行——推導，仙台包還沒有這兩種資料。'category' 與 'notAStop' 是排不了，點名也不排、進 report.briefUnmatched——
- * 'category' 裡只有坐下來的地方例外（NAMED_CATEGORY_BYPASS）。
+ * 'category' 裡只有坐下來的地方例外（NAMED_CATEGORY_BYPASS）。順路看的館所（'passBy'，12-05）同屬「不主動排」：需求單點名就照點名那一層排（總則 3）。
  */
-export const NAMED_BYPASS = new Set(['curated', 'unlock', 'skip', 'rating', 'losses']);
+export const NAMED_BYPASS = new Set(['curated', 'unlock', 'skip', 'rating', 'losses', 'passBy']);
 /**
  * 分配器不拿的店型（NO_ALLOC_CATEGORIES）裡，需求單點名就照點名那一層排的：坐下來的地方（spot：海邊、公園、展望台）。主控 11-11 定（總則 3：點名的一律排）。
  * 它不進池的理由只是「引擎每天自己當 optional 候選，分了會重複」，是一個真的地點、排得了：點名排進 picks 之後它就是他勾的站，單日引擎不會再把同一家當坐下來的候選加一次
@@ -179,7 +195,7 @@ const namedBypasses = (gate, p) => NAMED_BYPASS.has(gate) || (gate === 'category
 
 /** 每道門的人話（報告用：點名蓋過的門寫在那一站的理由欄、點名卻排不了的寫在「對不上」清單）。 */
 const GATE_TEXT = Object.freeze({
-  curated: '挖寶型的店', rating: '你評過 2 星以下', losses: '落選過兩次', unlock: '還沒到解鎖條件', skip: '研究判這趟可略過',
+  curated: '挖寶型的店', rating: '你評過 2 星以下', losses: '落選過兩次', unlock: '還沒到解鎖條件', skip: '研究判這趟可略過', passBy: '順路看的館所',
   notAStop: '是比較或彙整的條目，不是一個可以排的地點',
   removed: '你按過「不去了」',
 });
@@ -238,13 +254,17 @@ export function briefTargets(brief) {
 }
 
 /**
- * 層級（profile §2.2）：2 需求單點名、3 六星或有憑據的意義類、4 品項落點、'rest' 其餘。
+ * 層級（profile §2.2）：2 需求單點名、3 六星或有憑據的意義類、4 品項落點、'rest' 其餘、'venue' 有標意義的館所。
+ * 館所四類（博物館、美術館、海生館、動物園；PASS_BY_CATEGORIES）有標意義的（significance 有值、也有出處；是哪一種意義不看）不算第③層，自成一層 'venue'——
+ * 別的都分完了才分（allocateTrip 的 round 最後那一段）、分進去標「可去」（12-15；檔頭 13）。順序有講究：需求單點名的照舊②、他評六星的照舊③，都排在這一條前面；
+ * 沒有標意義的館所連候選池都不進（poolGatesOf 的 passBy），不會走到這裡。
  * 回 { level, why }：why 是人話（報告用；② 寫對上了需求單哪一條）。
  */
 export function levelOf(poi, targets = { go: [], buy: [] }) {
   const go = (targets.go ?? []).find((t) => !isCategoryRequest(t) && briefTextMatches(poi, t));
   if (go) return { level: 2, why: `需求單點名「${go}」` };
   if (poi.my?.rating === 6) return { level: 3, why: '六星' };
+  if (PASS_BY_CATEGORIES.includes(poi.category) && poi.significance && poi.significanceSource) return { level: 'venue', why: `有標意義的館所（${poi.significance}），最後才分` };
   if (poi.significance && poi.significanceSource) return { level: 3, why: `意義類（${poi.significance}）` };
   if (poi.item) return { level: 4, why: `品項「${poi.item}」` };
   const buy = (targets.buy ?? []).find((t) => briefTextMatches(poi, t));
@@ -303,18 +323,32 @@ export function walkCircle(graph, zone, maxMin) {
  *   回城後的晚餐也從同一圈拿（原話 #189 後半；allocateTrip 的 judge，檔頭 8）
  * - 離境日：只拿據點那一區（站前步行圈；原話 #36 購物壓最後，離境日照關門時間排）
  * - 抵達日：據點步行圈（晚上能去的由營業時間過濾）
- * 沒有主行程的普通日＝據點步行圈。回 { zones: [...], nightZones: [...] | null }。
+ * 沒有主行程的普通日＝據點步行圈。
+ * 12-15 起每一種日型再加「那一天骨架裡每一站所在的區」（skeletonPois：主行程、指定站、固定時段的站；主控決策檔 Q 節 Q1 第 9 點，推導）——
+ * 他那天指定要去的站在別的區時，那一區的候選就在他會去的地方旁邊，原本卻被「不在當日區域」擋掉（主控在真資料上量到：某一天指定了別區的一座神社，同一區的兩家博物館進不了那一天）。
+ * 做法是這樣定的（都是推導）：
+ * - 只加那一站所在的那一區，接在原本那幾區後面；不加它走路相鄰的區、不加直達的區——圈是主行程才有的（那天的重心），指定站只是會經過的一點。
+ * - 放在這個函式裡、不放在呼叫端：「當日區域」只在這一處定義，報告印的、留池理由判的都是這裡回的那一份。
+ * - 抵達日、離境日一樣加：他指定了就會去，那一區的候選是順路的；離境日來不來得及由時窗與單日引擎驗證管（站數上限照時窗縮、趕不上的驗證時收回），不靠區域擋。
+ *   沒有骨架站在別區的抵達日、離境日跟原本一樣（離境日照舊連走路相鄰的區都不拿）。
+ * - 一日遊那天，據點步行圈裡的骨架站不加：那天白天人在外地（原話 #11），據點圈照舊只當 nightZones——回城後的夜間站（原話 #190）與晚餐（原話 #189 後半）
+ *   各有各的判法（allocateTrip 的 judge：homeOnly、townDinner、估計回城的時刻），那兩條都靠「據點圈不在當日區域」才分得出來；把據點圈算進當日區域，
+ *   小鎮的店會被當成那天白天的站、只供午餐的店會被分成那天的午餐。外地別的區的指定站照加。
+ * 回 { zones: [...], nightZones: [...] | null }。
  */
-export function regionZonesFor({ day, home, anchorPoi, graph, settings = {} }) {
+export function regionZonesFor({ day, home, anchorPoi, graph, settings = {}, skeletonPois = [] }) {
   const walkMin = setting(settings, 'allocWalkCircleMin');
   const linkMax = setting(settings, 'allocLinkMaxMin');
   const slack = setting(settings, 'allocCorridorSlackMin');
   const homeZone = home?.zoneId ?? null;
   const anchorZone = anchorPoi?.zoneId ?? null;
   const type = day?.type ?? 'normal';
-  if (type === 'departure') return { zones: homeZone ? [homeZone] : [], nightZones: null };
+  const skeletonZones = [...new Set((skeletonPois ?? []).map((p) => p?.zoneId).filter(Boolean))];
+  /** 原本那幾區，後面接骨架站所在的區（except 裡的不接）。 */
+  const withSkeleton = (zones, except = null) => [...new Set([...zones, ...skeletonZones.filter((z) => !except?.has(z))])];
+  if (type === 'departure') return { zones: withSkeleton(homeZone ? [homeZone] : []), nightZones: null };
   const homeCircle = homeZone ? walkCircle(graph, homeZone, walkMin) : new Set();
-  if (type === 'arrival' || !anchorZone) return { zones: [...homeCircle], nightZones: null };
+  if (type === 'arrival' || !anchorZone) return { zones: withSkeleton([...homeCircle]), nightZones: null };
   const anchorCircle = walkCircle(graph, anchorZone, walkMin);
   for (const e of graph.direct.get(anchorZone) ?? []) if (e.min <= linkMax) anchorCircle.add(e.to);
   const corridor = new Set();
@@ -328,8 +362,8 @@ export function regionZonesFor({ day, home, anchorPoi, graph, settings = {} }) {
       }
     }
   }
-  if (day?.dayTrip) return { zones: [...new Set([...anchorCircle, ...corridor])], nightZones: [...homeCircle] };
-  return { zones: [...new Set([...homeCircle, ...anchorCircle, ...corridor])], nightZones: null };
+  if (day?.dayTrip) return { zones: withSkeleton([...anchorCircle, ...corridor], homeCircle), nightZones: [...homeCircle] };
+  return { zones: withSkeleton([...homeCircle, ...anchorCircle, ...corridor]), nightZones: null };
 }
 
 /** 這家店在 [startMin, endMin] 內開得夠久（至少 needMin 分）嗎：true／false；沒有結構化營業時間回 null（當有開，規則 hours 自己跳過並警告）。 */
@@ -485,7 +519,8 @@ export function allocateTrip({ trip, pois, kb = null, country = null, settings =
     const present = presentOn(persons, d.date);
     const adjust = mergeAdjustments(present);
     const themeCategory = themeCategoryOf(d, warnings);
-    const region = regionZonesFor({ day: { type, dayTrip: Boolean(d.dayTrip) }, home, anchorPoi, graph, settings });
+    // 骨架裡每一站所在的區也算進當日區域（12-15；regionZonesFor 的 skeletonPois）
+    const region = regionZonesFor({ day: { type, dayTrip: Boolean(d.dayTrip) }, home, anchorPoi, graph, settings, skeletonPois: skeleton.map((p) => poiMap[p.poiId]) });
     // 固定時段釘住的那幾段（卡位時刻到散場；只釘開始的照停留）：站數目標扣掉它、候選的「有開」只看它以外的空檔
     const spans = [];
     for (const p of skeleton) {
@@ -802,7 +837,9 @@ export function allocateTrip({ trip, pois, kb = null, country = null, settings =
     return best;
   };
 
-  // 同層內的順序：星等分層 → 離最合適的那天的主行程有多近（硬條件先過、配額還沒算）→ id；都是推導
+  // 同層內的順序：星等分層 → 逛的店裡研究標備案的排後面（12-08）→ 離最合適的那天的主行程有多近（硬條件先過、配額還沒算）→ id；都是推導。
+  // 標備案的那一級（rules/_helpers.js browseBackup：古著店、唱片行、雜貨選物店標 backup 的；只分兩級，標首選的不往前提）只管先後、不是門：位子夠就照分，
+  // 同類一天的上限滿了、站數到了的時候留在候選池的是它。吃喝類與咖啡廳標備案的照舊走 poolGatesOf 與餐段那幾處既有的讀法，不在這裡。
   const nearest = (cand) => {
     let best = Infinity;
     for (const day of days) {
@@ -813,10 +850,11 @@ export function allocateTrip({ trip, pois, kb = null, country = null, settings =
     }
     return best;
   };
-  const order = (list) => list.map((c) => ({ c, tier: ratingTier(c.poi), near: nearest(c) })).sort((a, b) => cmpNum(a.tier, b.tier) || cmpNum(a.near, b.near) || String(a.c.poi.id).localeCompare(String(b.c.poi.id))).map((x) => x.c);
+  const order = (list) => list.map((c) => ({ c, tier: ratingTier(c.poi), backup: browseBackup(c.poi) ? 1 : 0, near: nearest(c) }))
+    .sort((a, b) => cmpNum(a.tier, b.tier) || cmpNum(a.backup, b.backup) || cmpNum(a.near, b.near) || String(a.c.poi.id).localeCompare(String(b.c.poi.id))).map((x) => x.c);
 
   /**
-   * 分一輪：還沒分到的候選逐層分（②③ → 其餘層的餐段與夜間站 → ④ → 其餘）。第一輪分全部；驗證丟過站之後再分一輪（丟掉的試別天、同品項換另一家、空出來的位子回填）。
+   * 分一輪：還沒分到的候選逐層分（②③ → 其餘層的餐段與夜間站 → ④ → 其餘 → 館所）。第一輪分全部；驗證丟過站之後再分一輪（丟掉的試別天、同品項換另一家、空出來的位子回填）。
    */
   const round = () => {
     const pending = () => pool.filter((c) => !placedAt.has(c.poi.id));
@@ -859,6 +897,11 @@ export function allocateTrip({ trip, pois, kb = null, country = null, settings =
     }
     // 其餘：剩下的候選挑天
     for (const cand of order(pending().filter((c) => c.level === 'rest'))) {
+      const hit = bestDay(cand);
+      if (hit) place(cand, hit.day, hit.r);
+    }
+    // 館所（有標意義的博物館、美術館、海生館、動物園；12-15，檔頭 13）：別的都分完了才分——那天還有位子、它在當日區域裡才排得進，排進去標可去（place）
+    for (const cand of order(pending().filter((c) => c.level === 'venue'))) {
       const hit = bestDay(cand);
       if (hit) place(cand, hit.day, hit.r);
     }
@@ -992,6 +1035,18 @@ export function allocateTrip({ trip, pois, kb = null, country = null, settings =
   const matched = originalAll.filter((o) => placedAt.has(o.id));
   const overlap = originalAll.length ? { original: originalAll.length, matched: matched.length, sameDay: matched.filter((o) => placedAt.get(o.id).date === o.date).length, rate: Math.round((matched.length / originalAll.length) * 100) / 100 } : null;
 
+  // ── 原本勾了、這次沒排（12-08；只加報告、不改分配）：傳進來的旅程檔裡原本勾著（不是骨架：主行程、指定站、固定時段）、這次沒排進任何一天的站，逐筆記哪一天勾的、哪一家、為什麼。
+  // 分配結果寫回旅程檔時（tools/allocate.mjs --apply）骨架以外的勾選整批換成這次分的，這幾站就不在勾選裡了——他勾過的站不見要講得出來。
+  // 理由：被候選池的門擋的寫那幾道門的人話（GATE_TEXT：順路看的館所、研究判這趟可略過、你按過「不去了」…）；過了門只是沒分進去的，照它留在候選池的那一句；打包檔裡沒有這一筆的照實寫。
+  const inResult = new Set(days.flatMap((d) => [...d.skeleton, ...d.picks].map((p) => p.poiId)));
+  const poolReason = new Map(unplaced.map((u) => [u.poiId, u.reason]));
+  const pickedNotPlaced = originalAll.filter((o) => !inResult.has(o.id)).map((o) => {
+    const p = poiMap[o.id];
+    const gates = blocked.get(o.id);
+    const reason = !p ? '打包檔裡沒有這一筆' : gates?.length ? gates.map((g) => gateText(g, p)).join('、') : poolReason.get(o.id) ?? '沒有一天合適';
+    return { date: o.date, poiId: o.id, name: nameOf(o.id), reason };
+  });
+
   // 分配後單日引擎還在警告的餐段／夜間站（分配器標的餐段、夜間站只是配額與意圖，引擎不保證排在那個時段；他 11-06 說「這點不強制」，原話 #189，不給引擎軟罰）
   const slotWarnings = (finalResult?.days ?? []).flatMap((x) => (x.plan?.warnings ?? []).filter((w) => (w.ruleId === 'meal-slots' || w.ruleId === 'night-slot') && !w.hint).map((w) => ({ date: x.date, msg: w.msg })));
 
@@ -1007,7 +1062,7 @@ export function allocateTrip({ trip, pois, kb = null, country = null, settings =
         ...d.picks.map((p) => ({ poiId: p.poiId, name: nameOf(p.poiId), category: poiMap[p.poiId]?.category ?? null, level: p.level, priority: p.priority, errand: Boolean(p.errand), fixedWindow: false, travelMin: p.travelMin ?? null, slot: p.slot ?? null, why: p.why ?? null, movedFrom: p.movedFrom ?? null })),
       ],
     })),
-    unplaced, moved, swapped, refilled, verify, slotWarnings, overlap, briefUnmatched, warnings: [...warnings, ...(finalResult?.warnings ?? [])],
+    unplaced, moved, swapped, refilled, verify, slotWarnings, overlap, pickedNotPlaced, briefUnmatched, warnings: [...warnings, ...(finalResult?.warnings ?? [])],
     verified: Boolean(canVerify),
   };
   return { days: days.map((d) => ({ date: d.date, picks: pickList(d) })), unplaced, report };

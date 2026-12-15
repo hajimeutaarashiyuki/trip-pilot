@@ -52,4 +52,44 @@ test('checkKb：乾淨的資料、還沒有 zones／coords → 可以打包，�
   assert.equal(report.split('\n').at(-1), '結論：可以打包');
   assert.ok(REQUIRED_FIELDS.includes('maps_query'));
   assert.ok(THRESHOLDS.zonedRate > 0 && THRESHOLDS.zonedRate <= 1);
+  // 類別開頭那一段（12-08）：沒有不一樣的也印一行，「要注意」不多那一句
+  assert.deepEqual(s.category.headMismatch, []);
+  assert.match(report, /\n類別開頭與整串認出的店型：沒有不一樣的\n/);
+  assert.doesNotMatch(report, /筆的類別開頭/);
+});
+
+test('checkKb：類別開頭（第一個括號之前那一段）單獨認得出店型、卻跟整串認出的不一樣的，逐筆列出來——只提醒：不擋打包、結論那一行不變；沒括號的、開頭是「交通｜」「實用｜」的、開頭認不出來的不比', () => {
+  const mk = (name, category) => ({ name_zh: name, name_local: name, category, area: '北町（北町1-1）', hours: '9:00-17:00', maps_query: name });
+  const items = [
+    mk('甲咖啡', '咖啡廳（附設雜貨選物）'),        // 開頭是咖啡廳，整串被排在前面的「雜貨選物」認走 → 列
+    mk('乙美術館', '美術館（附設咖啡）'),            // 開頭是美術館，整串被「咖啡」認走 → 列
+    mk('丙雜貨', '雜貨選物店（附咖啡）'),            // 開頭與整串都是雜貨選物店 → 不列
+    mk('丁神社', '神社'),                            // 沒括號 → 不比
+    mk('戊巴士', '交通｜觀光巴士（咖啡車廂）'),      // 開頭是「交通｜」→ 不比
+    mk('己小店', '小店（雜貨選物）'),                // 開頭認不出來（其他）→ 不列
+    mk('庚古著', '古著店(附咖啡)'),                  // 半形括號也算；開頭是古著店，整串被「咖啡」認走 → 列
+    mk('辛酒場', '居酒屋（海鮮）'),                  // 開頭與整串都是酒吧 → 不列
+    mk('壬地圖', '實用｜雜貨選物店地圖（咖啡）'),    // 開頭是「實用｜」→ 不比
+  ];
+  const s = checkKb({ data: { categories: { x: { items } } } });
+  assert.deepEqual(s.category.headMismatch, [
+    { name: '甲咖啡', category: '咖啡廳（附設雜貨選物）', head: 'cafe', whole: 'zakka' },
+    { name: '乙美術館', category: '美術館（附設咖啡）', head: 'artmuseum', whole: 'cafe' },
+    { name: '庚古著', category: '古著店(附咖啡)', head: 'vintage', whole: 'cafe' },
+  ]);
+  // 只提醒：結論照舊、擋打包的清單裡沒有它；「要注意」多一句講幾筆
+  assert.equal(s.verdict.ok, true, s.verdict.blocking.join(' / '));
+  assert.ok(s.verdict.notes.some((x) => /^3 筆的類別開頭與整串認出的店型不一樣/.test(x)), s.verdict.notes.join(' / '));
+  const report = formatReport(s, 'test');
+  const lines = report.split('\n');
+  assert.equal(lines.at(-1), '結論：可以打包');
+  assert.match(lines.at(-2), /^要注意：.*3 筆的類別開頭與整串認出的店型不一樣/);
+  const at = lines.findIndex((l) => l.startsWith('類別開頭與整串認出的店型不一樣：3 筆'));
+  assert.ok(at >= 0, report);
+  assert.deepEqual(lines.slice(at + 1, at + 4), [
+    '- 甲咖啡［咖啡廳（附設雜貨選物）］開頭認成 咖啡廳（cafe）、整串認成 雜貨選物店（zakka）',
+    '- 乙美術館［美術館（附設咖啡）］開頭認成 美術館（artmuseum）、整串認成 咖啡廳（cafe）',
+    '- 庚古著［古著店(附咖啡)］開頭認成 古著店（vintage）、整串認成 咖啡廳（cafe）',
+  ]);
+  assert.doesNotMatch(report, /undefined|\[object Object\]/);
 });

@@ -18,10 +18,10 @@ const tmpDirs = [];
 const tmp = (prefix = 'tp-alloc-') => { const d = mkdtempSync(path.join(tmpdir(), prefix)); tmpDirs.push(d); return d; };
 after(() => { for (const d of tmpDirs) rmSync(d, { recursive: true, force: true }); });
 
-function setup({ tripFileName = 'alloc-world.json', tripText = null, rules = rulesJson } = {}) {
+function setup({ tripFileName = 'alloc-world.json', tripText = null, rules = rulesJson, pois = POIS } = {}) {
   const dir = tmp();
   mkdirSync(path.join(dir, 'packs')); mkdirSync(path.join(dir, 'trips'));
-  const pack = buildPack({ city: { id: 'tiny', name_zh: '小鎮' }, country: COUNTRY, zones: KB, pois: Object.values(POIS), walk: { pairs: {} }, trip: TRIP, rulesJson: rules, generatedAt: '2026-10-16T00:00:00.000Z' });
+  const pack = buildPack({ city: { id: 'tiny', name_zh: '小鎮' }, country: COUNTRY, zones: KB, pois: Object.values(pois), walk: { pairs: {} }, trip: TRIP, rulesJson: rules, generatedAt: '2026-10-16T00:00:00.000Z' });
   const packFile = path.join(dir, 'packs', 'alloc-world.json');
   writeFileSync(packFile, JSON.stringify(pack) + '\n', 'utf8');
   const tripFile = path.join(dir, 'trips', tripFileName);
@@ -145,6 +145,44 @@ test('allocatePackFile＋formatAllocation：讀打包檔、分配、印人話；
   assert.match(text, /重疊率：換掉前的 picks 2 家/);
   assert.doesNotMatch(text, /undefined|\[object Object\]|NaN/);
   assert.doesNotMatch(text, /\[cafe\]|\[food\]|\[bar\]/, '店型要印中文');
+});
+
+test('formatAllocation 的「原本勾了、這次沒排」（12-08）：旅程檔原本勾著、這次沒排進任何一天的站逐筆印——哪一天勾的、店名、理由；沒有這種站就不印這一段', async () => {
+  const { packFile } = setup();
+  const r = await allocatePackFile(packFile);
+  // 小世界 08-13 原本勾了遠方小屋（不在哪一天的區域裡）：留在候選池的那一句理由照抄
+  const far = r.result.unplaced.find((u) => u.poiId === 'far1');
+  assert.ok(far?.reason, '遠方小屋留在候選池、帶理由');
+  const text = formatAllocation(r);
+  assert.ok(text.includes(`\n原本勾了、這次沒排 1 站（旅程檔裡原本勾在某一天、這次沒排進任何一天；加 --apply 寫回之後就不在勾選裡了，要去的話寫進需求單點名、或寫回之後自己再勾）：\n- 2026-08-13 勾的 遠方小屋：${far.reason}\n`), text);
+  assert.doesNotMatch(text, /undefined|\[object Object\]|NaN/);
+  // 沒有這種站：不印
+  const none = formatAllocation({ pack: r.pack, result: { ...r.result, report: { ...r.result.report, pickedNotPlaced: [] } } });
+  assert.doesNotMatch(none, /原本勾了、這次沒排/);
+});
+
+test('formatAllocation 認得「館所」那一層（12-15：有標意義的館所最後才分）：開頭每一層幾家、每天幾站那兩行都有「館所 N」；排進去的那一站前面印「館所」、可去、帶理由；留在候選池的帶［館所］', async () => {
+  // 沒有這種館所的世界：兩行照印「館所 0」
+  const plain = formatAllocation(await allocatePackFile(setup().packFile));
+  assert.match(plain, /過門 \d+ 家（② 0、③ 0、④ 2、其餘 \d+、館所 0）、骨架 4 站/);
+  assert.match(plain, /\n\d+ 站：骨架 1、② 0、③ 0、④ 0、其餘 \d+、館所 0\n/);
+  // 小鎮一家有標意義的博物館（排得進）、遠方一家有標意義的美術館（哪一天都不在當日區域）
+  const SIG = { significance: 'heritage', significanceSource: '國寶名錄' };
+  const pois = {
+    shrinea: POIS.shrinea, gardeng: POIS.gardeng, templet: POIS.templet, templesea: POIS.templesea, cafe1: POIS.cafe1, far1: POIS.far1, vint1: POIS.vint1,
+    mussig: { ...POIS.gardeng, id: 'mussig', name_zh: '國寶博物館', name_local: 'mussig', category: 'museum', ...SIG },
+    artfar: { ...POIS.far1, id: 'artfar', name_zh: '遠方美術館', name_local: 'artfar', category: 'artmuseum', ...SIG, significance: 'representative' },
+  };
+  const r = await allocatePackFile(setup({ pois }).packFile);
+  const text = formatAllocation(r);
+  assert.match(text, /^# 分配 小世界四天（小鎮）：打包 9 站、過門 5 家（② 0、③ 0、④ 0、其餘 3、館所 2）、骨架 4 站\n/);
+  const placed = r.result.report.days.find((d) => d.picks.some((p) => p.poiId === 'mussig'));
+  assert.ok(placed, `國寶博物館有排進某一天：${JSON.stringify(r.result.unplaced)}`);
+  const pick = placed.picks.find((p) => p.poiId === 'mussig');
+  assert.ok(text.includes(`\n- 館所　國寶博物館　[博物館]　可去　← 離主行程 ${pick.travelMin} 分　（有標意義的館所（heritage），最後才分）\n`), text);
+  assert.ok(text.includes(`\n${placed.counts.total} 站：骨架 ${placed.counts.skeleton}、② 0、③ 0、④ 0、其餘 ${placed.counts.rest ?? 0}、館所 1\n`), text);
+  assert.ok(text.includes('\n- 不在當日區域（2）：遠方小屋、遠方美術館［館所］\n'), text);
+  assert.doesNotMatch(text, /undefined|\[object Object\]|NaN|venue/);
 });
 
 test('dry-run：子程序跑真的 CLI，exit 0、印分配與 plan-report、不寫任何檔', () => {

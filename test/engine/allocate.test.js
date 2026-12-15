@@ -430,7 +430,8 @@ test('poolGatesOf：一家店卡在哪幾道門；沒卡回空陣列；poolEligi
   assert.deepEqual(poolGatesOf(null), []);
   assert.equal(poolEligible(null), false);
   assert.equal(poolEligible({ name_zh: '沒有 id' }), false);
-  assert.deepEqual([...NAMED_BYPASS].sort(), ['curated', 'losses', 'rating', 'skip', 'unlock']);
+  // 12-05：多一道「不主動排」的門 passBy（順路看的館所：沒有標意義的博物館、美術館、海生館、動物園），點名一樣蓋得過（test/engine/venue-pass-by.test.js）
+  assert.deepEqual([...NAMED_BYPASS].sort(), ['curated', 'losses', 'passBy', 'rating', 'skip', 'unlock']);
   assert.ok(!NAMED_BYPASS.has('category') && !NAMED_BYPASS.has('notAStop'));
   // 店型那一道門只有坐下來的地方被點名時蓋得過（11-11）；交通、會場、一日遊摘要蓋不過
   assert.deepEqual([...NAMED_CATEGORY_BYPASS], ['spot']);

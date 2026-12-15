@@ -4,7 +4,7 @@
 // 硬約束回 never 的候選在這條分支裡整個拿掉（再往後插也不可能）；回 no 的留著，晚一點可能可以。
 // 有節點與時間預算：預算用完就回報目前最好的（anytime），stats.truncated 標 true。
 import { evaluateStop, evaluateDay } from './evaluate.js';
-import { SAME_TYPE_CATEGORIES, SHOP_CATEGORIES } from '../rules/_helpers.js';   // 只借店型清單寫落選理由，不是規則邏輯
+import { SAME_TYPE_CATEGORIES, SHOP_CATEGORIES, browseBackup } from '../rules/_helpers.js';   // 前兩個只借店型清單寫落選理由，不是規則邏輯；browseBackup＝逛的店裡研究標備案的（價值一樣的候選排後面，12-08）
 import { emptyAcc } from './dims.js';
 import { placeStop } from './schedule.js';
 import { openIntervals } from './time.js';
@@ -59,12 +59,17 @@ export function spotLatestEnd({ poi, startMin, day, settings = {}, country = nul
   return Number.isFinite(latest) ? Math.floor(latest) : latest;   // 日落算出來有小數，時刻取整分
 }
 
+/**
+ * 搜尋試候選的先後：固定時段早的在前 → 價值高的在前 → 價值一樣時，逛的店裡研究標備案的排在後面（rules/_helpers.js browseBackup；12-08 主控的裁決，推導）→ 其餘照傳進來的先後。
+ * 最後那一條只管「分數完全一樣時留哪一家」（搜尋是先找到的留著、後面的要分數更高才換）：同一天他勾的同類店超過上限、幾家一樣想去也一樣順路時，排不進的是標備案的那一家；
+ * 填空檔的候選兩家一樣合適時排進去的是沒標的。分數不一樣時照分數——價值（必去／想去／可去）與罰分都不動，標備案的那一家比較順路還是會留下它。
+ */
 function orderCandidates(list) {
   return [...list].sort((a, b) => {
     const fa = a.fixedWindow ? a.fixedWindow.startMin : Infinity;
     const fb = b.fixedWindow ? b.fixedWindow.startMin : Infinity;
     if (fa !== fb) return fa - fb;
-    return candidateValue(b) - candidateValue(a);
+    return candidateValue(b) - candidateValue(a) || browseBackup(a.poi) - browseBackup(b.poi);
   });
 }
 
